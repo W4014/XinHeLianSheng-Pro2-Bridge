@@ -1,3 +1,5 @@
+// Fork modification (2026-12-17, W4014): register the stick-tuning regression
+// checks and exercise the new controls through the real WPF tree.
 using System;
 using System.Buffers.Binary;
 using System.Diagnostics;
@@ -44,6 +46,13 @@ internal static class Program
                 RearButtonSafetyRegressionTests.RunAsync(Check).GetAwaiter().GetResult();
                 CButtonDeviceRegressionTests.Run(Check);
                 Console.WriteLine($"PASS: {checks} rear/C safety assertions; four profiles, loopback only.");
+                return 0;
+            }
+            if (args.Contains("--stick-tuning-only"))
+            {
+                StickResponseRegressionTests.Run(Check);
+                TestStickTuningUi();
+                Console.WriteLine($"PASS: {checks} stick tuning math, persistence, parser and WPF checks (offline).");
                 return 0;
             }
             if (args.Contains("--ui-only"))
@@ -147,6 +156,7 @@ internal static class Program
             V28RegressionTests.Run(Check);
             VirtualConfigurationRegressionTests.Run(Check);
             V29RegressionTests.Run(Check, output);
+            StickResponseRegressionTests.Run(Check);
             PhysicalInputRegressionTests.RunAsync(Check, output).GetAwaiter().GetResult();
             UnifiedConnectionsRegressionTests.Run(Check);
             BleCachedStartupRegressionTests.RunAsync(Check).GetAwaiter().GetResult();
@@ -315,9 +325,9 @@ internal static class Program
     private static void TestReleasePackaging()
     {
         var assembly = typeof(MainWindow).Assembly;
-        Check(assembly.GetName().Version?.ToString() == "3.5.1.0", "v3.5.1 release assembly version");
+        Check(assembly.GetName().Version?.ToString() == "4.4.1.0", "v4.4.1-stick.1 fork release assembly version");
         Check(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.StartsWith(
-            "3.5.1-wireless-stability",StringComparison.Ordinal)==true, "v3.5.1 release metadata");
+            "4.4.1-stick.1",StringComparison.Ordinal)==true, "v4.4.1-stick.1 fork release metadata");
         Check(Ps5NativeHidDiagnostics.MatchesNativeReportSizes(64,48,64) &&
             !Ps5NativeHidDiagnostics.MatchesNativeReportSizes(64,64,64) &&
             !Ps5NativeHidDiagnostics.MatchesNativeReportSizes(78,48,64),
@@ -1247,6 +1257,128 @@ internal static class Program
         window.Close();PresentationTraceSources.DataBindingSource.Listeners.Remove(listener);
     }
 
+    private static void TestStickTuningUi()
+    {
+        Environment.SetEnvironmentVariable("V60_UI_SMOKE", "1");
+        using var bindingText = new StringWriter();
+        var listener = new TextWriterTraceListener(bindingText);
+        PresentationTraceSources.DataBindingSource.Listeners.Add(listener);
+        PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Warning;
+        var app = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var window = new MainWindow
+        {
+            ShowActivated = false, ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -10000, Top = -10000
+        };
+        window.Show();
+        try
+        {
+            Pump(window);
+            var vm = (MainViewModel)window.DataContext;
+            Check(vm.CompactSystemText.Contains("v" + SystemBluetoothDiagnostics.CurrentAppVersion),
+                "fork UI reports its own assembly version");
+            var tabs = Descendants<TabControl>(window).First();
+            tabs.SelectedIndex = 2;
+            vm.EditingExtra = false;
+            window.Width = 1120;
+            window.Height = 1480;
+            Pump(window);
+            var faceView = Descendants<FaceMappingView>(window).Single();
+            var expander = (Expander)faceView.FindName("StickTuningExpander");
+            Check(expander.Header?.ToString() == "摇杆调校 · 死区 / 反死区 / 曲线",
+                "real face page exposes the unified stick tuning panel");
+            expander.IsExpanded = true;
+            Pump(window);
+            Pump(window);
+            var sliders = Descendants<Slider>(faceView).Where(s => s.IsVisible).ToArray();
+            Check(sliders.Length == 4, "linear mode shows four tuning sliders: inner deadzone and anti-deadzone for both sticks");
+            Slider Named(string automationName) => sliders.Single(s =>
+                System.Windows.Automation.AutomationProperties.GetName(s) == automationName);
+            Named("左摇杆死区").Value = 0;
+            Named("右摇杆死区").Value = 1.5;
+            Named("左摇杆反死区").Value = 20;
+            Named("右摇杆反死区").Value = 8.5;
+            Pump(window);
+            Check(vm.LeftStickDeadzone == 0 && vm.RightStickDeadzone == 1.5 &&
+                  vm.LeftStickAntiDeadzone == 20 && vm.RightStickAntiDeadzone == 8.5,
+                "real sliders bind to independent left/right inner and anti deadzones");
+            var picker = (ComboBox)faceView.FindName("StickCurvePresetPicker");
+            Check(picker.Items.Count == 4 &&
+                  picker.Items.Cast<StickCurveOption>().Count(o => o.Preset != StickCurvePreset.Custom) == 3,
+                "curve picker renders exactly three presets plus custom");
+            picker.SelectedValue = StickCurvePreset.Precision;
+            Pump(window);
+            Check(vm.SelectedStickCurve == StickCurvePreset.Precision &&
+                  ((StickCurvePlot)faceView.FindName("StickCurvePreview")).PlotState?.Preset == StickCurvePreset.Precision,
+                "choosing a preset updates both view-model state and rendered preview");
+            ((StickCurvePlot)faceView.FindName("StickCurvePreview")).BringIntoView();
+            Pump(window);
+            Pump(window);
+            Save(window, "ui-stick-tuning-precision.png");
+            picker.SelectedValue = StickCurvePreset.Custom;
+            Pump(window);
+            Pump(window);
+            var plot = (StickCurvePlot)faceView.FindName("StickCurvePreview");
+            var knotControls = (ItemsControl)faceView.FindName("StickCurveKnotControls");
+            var knotSliders = Descendants<Slider>(knotControls).Where(s => s.IsVisible).ToArray();
+            Check(vm.IsCustomStickCurve && knotControls.IsVisible && knotSliders.Length == 7 &&
+                  plot.PlotState?.Preset == StickCurvePreset.Custom && plot.ActualHeight >= 200,
+                "custom mode reveals seven editable stops and a laid-out curve plot");
+            var midStop = vm.StickCurveKnots.Single(item => item.KnotIndex == 4);
+            var midSlider = knotSliders.Single(s =>
+                System.Windows.Automation.AutomationProperties.GetName(s) == midStop.AccessibleName);
+            midSlider.Value = 42;
+            Pump(window);
+            Check(midStop.OutputPercent == 42 &&
+                  StickResponseCurve.ParseCustomPoints(vm.StickCurvePlotState.CustomPoints)[4] == 42,
+                "custom curve slider writes through to the draft and plot model");
+            vm.UpdateCustomCurveKnot(4, 100);
+            Pump(window);
+            Check(midStop.OutputPercent == 62.5 && midSlider.Value == 62.5,
+                "clamped custom stop flows back into its bound slider");
+            vm.UpdateCustomCurveKnot(4, 42);
+            Pump(window);
+            plot.BringIntoView();
+            Pump(window);
+            Pump(window);
+            Save(window, "ui-stick-tuning-custom.png");
+            knotControls.BringIntoView();
+            Pump(window);
+            Pump(window);
+            Save(window, "ui-stick-tuning-custom-stops.png");
+            vm.SaveStickDeadzonesCommand.Execute(null);
+            Pump(window);
+            var persisted = (V60UserSettings)typeof(MainViewModel)
+                .GetField("userSettings", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(vm)!;
+            Check(persisted.StickDeadzones == new StickDeadzoneSettings(0, 1.5)
+                {
+                    LeftAntiDeadzonePercent = 20,
+                    RightAntiDeadzonePercent = 8.5,
+                    CurvePreset = StickCurvePreset.Custom,
+                    CustomCurvePoints = "0,12.5,25,37.5,42,62.5,75,87.5,100"
+                } && vm.StickDeadzoneStatus.Contains("已保存并应用"),
+                "save commits one shared tuning profile from the real UI values: " +
+                vm.StickDeadzoneStatus + " | " + persisted.StickDeadzones);
+            vm.ResetStickDeadzonesCommand.Execute(null);
+            vm.SaveStickDeadzonesCommand.Execute(null);
+            Pump(window);
+            Check(vm.LeftStickDeadzone == 4 && vm.RightStickDeadzone == 4 &&
+                  vm.LeftStickAntiDeadzone == 0 && vm.RightStickAntiDeadzone == 0 &&
+                  vm.SelectedStickCurve == StickCurvePreset.Linear &&
+                  persisted.StickDeadzones == new StickDeadzoneSettings(4, 4),
+                "reset restores neutral anti-deadzone and linear curve without changing inner deadzone default");
+            expander.IsExpanded = false;
+            Pump(window);
+        }
+        finally
+        {
+            window.Close();
+            PresentationTraceSources.DataBindingSource.Listeners.Remove(listener);
+        }
+        Check(string.IsNullOrWhiteSpace(bindingText.ToString()),
+            "stick tuning controls produce zero WPF binding warnings: " + bindingText);
+    }
+
     private static void TestUi()
     {
         Environment.SetEnvironmentVariable("V60_UI_SMOKE", "1");
@@ -1572,17 +1704,56 @@ internal static class Program
         Check(Descendants<ComboBox>(faceView).Count(c => c.IsVisible) == 19 && vm.FaceRows[1].Target == GamepadButtons.South,
             "offline PS5 mapping exposes 18 editable outputs plus ABXY shortcut");
         Save(window, "ui-face-mapping-ps5.png");
-        var zoneExpander = Descendants<Expander>(faceView).Single(e => e.Header?.ToString() == "摇杆中心死区");
+        var zoneExpander = Descendants<Expander>(faceView).Single(e => e.Header?.ToString() == "摇杆调校 · 死区 / 反死区 / 曲线");
         zoneExpander.IsExpanded = true; Pump(window);
         var zoneSliders = Descendants<Slider>(faceView).Where(s => s.IsVisible).ToArray();
-        Check(zoneSliders.Length == 2, "two independent deadzone controls are visible offline");
+        Check(zoneSliders.Length == 4, "two deadzone and two anti-deadzone controls are visible offline");
         zoneSliders.Single(s => System.Windows.Automation.AutomationProperties.GetName(s) == "左摇杆死区").Value = 0;
         zoneSliders.Single(s => System.Windows.Automation.AutomationProperties.GetName(s) == "右摇杆死区").Value = 1.5;
         Pump(window); vm.SaveStickDeadzonesCommand.Execute(null);
         Check(vm.LeftStickDeadzone == 0 && vm.RightStickDeadzone == 1.5 && persisted.StickDeadzones == new StickDeadzoneSettings(0,1.5),
             "real sliders bind and save independent deadzones without physical connection");
         Save(window,"ui-stick-deadzone.png");
+        zoneSliders.Single(s => System.Windows.Automation.AutomationProperties.GetName(s) == "左摇杆反死区").Value = 20;
+        zoneSliders.Single(s => System.Windows.Automation.AutomationProperties.GetName(s) == "右摇杆反死区").Value = 8.5;
+        var stickCurvePicker = (ComboBox)faceView.FindName("StickCurvePresetPicker");
+        Check(stickCurvePicker.Items.Count == 4, "curve selector exposes three presets plus custom");
+        stickCurvePicker.SelectedValue = StickCurvePreset.Responsive; Pump(window);
+        Check(vm.SelectedStickCurve == StickCurvePreset.Responsive && !vm.IsCustomStickCurve,
+            "real curve selector changes the pending response preset");
+        Save(window,"ui-stick-anti-responsive.png");
+        stickCurvePicker.SelectedValue = StickCurvePreset.Custom; Pump(window); Pump(window);
+        var curvePlot = (StickCurvePlot)faceView.FindName("StickCurvePreview");
+        var curveKnots = (ItemsControl)faceView.FindName("StickCurveKnotControls");
+        var knotSliders = Descendants<Slider>(curveKnots).Where(s => s.IsVisible).ToArray();
+        Check(vm.IsCustomStickCurve && curveKnots.IsVisible && knotSliders.Length == 7 &&
+              curvePlot.PlotState?.Preset == StickCurvePreset.Custom && curvePlot.ActualHeight >= 200,
+            "custom preset reveals seven editable stops and a real rendered curve preview");
+        var centerStop = vm.StickCurveKnots.Single(item => item.KnotIndex == 4);
+        knotSliders.Single(s => System.Windows.Automation.AutomationProperties.GetName(s) == centerStop.AccessibleName).Value = 42;
+        Pump(window);
+        Check(centerStop.OutputPercent == 42 && StickResponseCurve.ParseCustomPoints(vm.StickCurvePlotState.CustomPoints)[4] == 42,
+            "custom curve slider updates the draft and preview together");
+        vm.UpdateCustomCurveKnot(4, 100); Pump(window);
+        Check(centerStop.OutputPercent == 62.5 && vm.StickCurvePlotState.CustomPoints.Contains(",62.5,"),
+            "custom curve editing clamps each stop between its neighbors");
+        vm.UpdateCustomCurveKnot(4, 42); Pump(window);
+        Save(window,"ui-stick-tuning-custom.png");
+        vm.SaveStickDeadzonesCommand.Execute(null); Pump(window);
+        Check(vm.LeftStickAntiDeadzone == 20 && vm.RightStickAntiDeadzone == 8.5 &&
+              persisted.StickDeadzones == new StickDeadzoneSettings(0,1.5)
+              {
+                  LeftAntiDeadzonePercent = 20,
+                  RightAntiDeadzonePercent = 8.5,
+                  CurvePreset = StickCurvePreset.Custom,
+                  CustomCurvePoints = "0,12.5,25,37.5,42,62.5,75,87.5,100"
+              }, "real tuning controls save anti-deadzones and custom curve as one shared profile");
         vm.ResetStickDeadzonesCommand.Execute(null); vm.SaveStickDeadzonesCommand.Execute(null);
+        Check(vm.LeftStickDeadzone == 4 && vm.RightStickDeadzone == 4 &&
+              vm.LeftStickAntiDeadzone == 0 && vm.RightStickAntiDeadzone == 0 &&
+              vm.SelectedStickCurve == StickCurvePreset.Linear &&
+              persisted.StickDeadzones == new StickDeadzoneSettings(4,4),
+            "reset restores neutral deadzone, anti-deadzone and linear curve");
         zoneExpander.IsExpanded = false; Pump(window);
         for (int tab = 0; tab < tabs.Items.Count; tab++)
         {

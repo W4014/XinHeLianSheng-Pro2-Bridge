@@ -1,3 +1,5 @@
+// Fork modification (2026-12-17, W4014): share the new anti-deadzone/curve
+// shaping with the uncalibrated Pro1 axis path as well as the calibrated parser.
 using System;
 using System.Buffers.Binary;
 using System.Diagnostics;
@@ -17,6 +19,7 @@ public sealed class NintendoPhysicalParser
     private readonly short[] accelBias = new short[3], gyroBias = new short[3];
     private readonly double[] accelScale = [1,1,1], gyroScale = [1,1,1];
     private StickDeadzoneSettings deadzones = new();
+    private StickResponseEvaluator stickResponse = StickResponseEvaluator.Create(new());
     private readonly NintendoInputKind kind;
     private byte lastTimer;
     private bool hasTimer;
@@ -24,7 +27,12 @@ public sealed class NintendoPhysicalParser
     private bool manualStickProfile;
     public string Calibration { get; private set; } = "factory_not_read";
     public NintendoPhysicalParser(NintendoInputKind kind) { this.kind = kind; }
-    public void SetDeadzones(StickDeadzoneSettings settings) { deadzones = settings.Normalize(); parser.SetStickDeadzones(settings); }
+    public void SetDeadzones(StickDeadzoneSettings settings)
+    {
+        deadzones = settings.Normalize();
+        stickResponse = StickResponseEvaluator.Create(deadzones);
+        parser.SetStickDeadzones(deadzones);
+    }
     public string StartGyroCalibration() => bias.StartManualCalibration();
     public string GyroCalibrationSummary => bias.Summary;
     public string GyroCalibrationResult => bias.LastResult;
@@ -90,6 +98,7 @@ public sealed class NintendoPhysicalParser
         {
             state.Lx = Axis(Unpack(report,6,0),0); state.Ly = Axis(Unpack(report,6,1),1);
             state.Rx = Axis(Unpack(report,9,0),2); state.Ry = Axis(Unpack(report,9,1),3);
+            stickResponse.Apply(state);
         }
         int power = (report[2] >> 5) & 7;
         state.BatteryLevel = (byte)Math.Min(power,4); state.BatteryPercent = (byte)(Math.Min(power,4) * 25);

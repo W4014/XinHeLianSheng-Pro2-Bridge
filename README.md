@@ -1,12 +1,20 @@
 # PRO2 手柄助手 · PRO2 Controller Assistant
 
+> [!IMPORTANT]
+> **W4014 摇杆调校分支版 · `v4.4.1-stick.1`**  
+> 这是从上游当前 `main`（**v4.4.0**，提交 `dd2e342`）分出的非官方分支，保留原 [Apache-2.0 许可](LICENSE)、[第三方声明](NOTICE.md) 与版权归属。新增**左右独立摇杆反死区**、**线性／精准／灵敏三种响应预设**，以及可拖动节点或滑块编辑的**自定义曲线**；默认手感与旧配置保持兼容。  
+> **[下载分支版（本机模式，Windows x64）](https://github.com/W4014/XinHeLianSheng-Pro2-Bridge/releases/download/pro2-v4.4.1-stick.1/PRO2ControllerAssistant-v4.4.1-stick.1-local-only-win-x64.exe)** · [SHA-256](https://github.com/W4014/XinHeLianSheng-Pro2-Bridge/releases/download/pro2-v4.4.1-stick.1/SHA256SUMS.txt) · [使用与算法说明](docs/STICK-TUNING.md) · [分支发布说明](docs/RELEASE-FORK-v4.4.1-stick.1.md) · [修改与许可声明](FORK_NOTICE.md)  
+> 该附件是未签名的**仅本机模式**纯软件构建，不含可选蓝牙转发运行包；完整构建见 [源码构建说明](source/final-three-in-one/README.md)。本次发布仅完成离线自动验证，未做实体手柄实测。
+>
+> **English:** Unofficial W4014 fork based on upstream v4.4.0 (`main` at `dd2e342`), with independent anti-deadzone for both sticks, three response presets (Linear, Precision, Responsive) and an editable custom curve. Upstream licensing and third-party notices remain in force. The linked asset is an unsigned **local-only** build. See [stick tuning](docs/STICK-TUNING.md) and [fork notice](FORK_NOTICE.md).
+
 [简体中文](#简体中文)　|　[English](#english)　·　[v4.4.0 Ultra 更新说明 · Release notes](docs/RELEASE-v4.4.0.md)
 
 在 Windows 上用 Switch 2 Pro 或初代 Switch Pro 手柄玩 Steam 和其他 PC 游戏。游戏只支持 Xbox 或 PS5 手柄？在助手里切换模式，继续用你熟悉的手柄。
 
 Use your Switch 2 Pro or original Switch Pro Controller on Windows. Play on Steam, or switch to Xbox or PS5 mode for games that expect those controllers.
 
-**[下载 v4.4.0 · Download for Windows x64](https://github.com/LeonChrome/XinHeLianSheng-Pro2-Bridge/releases/download/pro2-v4.4.0/PRO2ControllerAssistant-v4.4.0-win-x64.exe)**　·　[源码与依赖 · Source & dependencies](https://github.com/LeonChrome/XinHeLianSheng-Pro2-Bridge/releases/download/pro2-v4.4.0/PRO2ControllerAssistant-v4.4.0-source.zip)　·　[SHA-256](https://github.com/LeonChrome/XinHeLianSheng-Pro2-Bridge/releases/download/pro2-v4.4.0/SHA256SUMS.txt)
+**[上游完整版 v4.4.0 · Upstream full build](https://github.com/LeonChrome/XinHeLianSheng-Pro2-Bridge/releases/download/pro2-v4.4.0/PRO2ControllerAssistant-v4.4.0-win-x64.exe)**　·　[源码与依赖 · Source & dependencies](https://github.com/LeonChrome/XinHeLianSheng-Pro2-Bridge/releases/download/pro2-v4.4.0/PRO2ControllerAssistant-v4.4.0-source.zip)　·　[SHA-256](https://github.com/LeonChrome/XinHeLianSheng-Pro2-Bridge/releases/download/pro2-v4.4.0/SHA256SUMS.txt)
 
 ![首页依次选择连接方式、手柄和使用设备 · Choose a connection, controller and destination](docs/images/v4.4-home.png)
 

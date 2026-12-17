@@ -1,3 +1,5 @@
+// Fork modification (2026-12-17, W4014): after the existing calibrated inner
+// deadzone, apply the optional anti-deadzone and response curve per axis.
 using System;
 using System.Buffers.Binary;
 using System.Diagnostics;
@@ -472,6 +474,7 @@ public sealed class Pro2HidReportParser
         state.Ly = calibration.Normalize(ly, StickAxis.Ly);
         state.Rx = calibration.Normalize(rx, StickAxis.Rx);
         state.Ry = calibration.Normalize(ry, StickAxis.Ry);
+        calibration.ApplyResponse(state);
     }
 
     private void ApplyMotionSample(GamepadState state, ReadOnlySpan<byte> sample)
@@ -535,16 +538,22 @@ public sealed class Pro2HidReportParser
         public bool CaptureActive => capture != null;
         public void CancelCapture() => capture = null;
         public StickDeadzoneSettings Deadzones { get; private set; } = new();
+        private StickResponseEvaluator response = StickResponseEvaluator.Create(new());
         public void ApplyDeadzones(StickDeadzoneSettings next)
         {
             if (Deadzones == next) return;
             Deadzones = next;
+            response = StickResponseEvaluator.Create(next);
             // The legacy auto-center learner must not absorb deliberate small
             // movements when a user explicitly reduces/removes the deadzone.
             // Preserve the separately saved physical calibration as the origin.
             CenterLx = profile.CenterLx; CenterLy = profile.CenterLy;
             CenterRx = profile.CenterRx; CenterRy = profile.CenterRy;
             ResetSums();
+        }
+        public void ApplyResponse(GamepadState state)
+        {
+            response.Apply(state);
         }
         public string Summary =>
             profile.Summary +
