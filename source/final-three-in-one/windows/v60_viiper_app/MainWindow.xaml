@@ -672,6 +672,18 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
+            <!-- Fork addition (2026-12-17, DeepSeek ds1214): standalone stick tuning tab grouped with vibration and key mapping. -->
+            <TabItem x:Name="StickTuningTab" Tag="M12,3 A4,4 0 1 1 12,11 A4,4 0 1 1 12,3 M12,11 V19 M7,20 H17" Header="摇杆调校" AutomationProperties.Name="摇杆调校，包含反死区和左右独立曲线">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <local:StickTuningView/>
+                </ScrollViewer>
+            </TabItem>
+            <!-- Fork addition (2026-12-17, DeepSeek ds1214): standalone ns布局mod tab, independent from Settings. -->
+            <TabItem x:Name="NsLayoutModTab" Tag="M4,3 H20 V21 H4 Z M8,8 H16 V16 H8 Z" Header="ns布局mod" AutomationProperties.Name="ns布局mod，游戏按键布局模组管理">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <local:NsLayoutModView x:Name="NsLayoutModPage"/>
+                </ScrollViewer>
+            </TabItem>
             <TabItem Tag="M1,6 H21 L16,1 M21,16 H1 L6,21" Header="键位映射" AutomationProperties.Name="键位映射，包含背键和 C 键">
                 <Grid>
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -812,15 +824,6 @@
                                 <TextBlock Text="{Binding UsbipLocationText}" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
                                 <TextBlock Text="{Binding RuntimeReadinessText}" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                             </StackPanel>
-                        </Border>
-                        <Border Style="{StaticResource SettingsCard}">
-                            <DockPanel>
-                                <Button x:Name="GameGlyphsButton" Content="管理游戏图标…" Click="GameGlyphs_Click" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0"/>
-                                <StackPanel>
-                                    <TextBlock Text="游戏按键图标" FontWeight="SemiBold" FontSize="17" Margin="0,0,0,6"/>
-                                    <TextBlock Text="《影之刃零》支持在 PS5 模式按实际位置显示 Pro2 键名。" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
-                                </StackPanel>
-                            </DockPanel>
                         </Border>
                         <Expander Header="高级设置与诊断" IsExpanded="{Binding ShowDiagnostics}" Padding="0,4">
                             <StackPanel>

@@ -1,3 +1,6 @@
+// Fork modification (2026-12-17, DeepSeek ds1214): generalized the original Phantom Blade
+// Zero glyph patch engine with validated profiles so the supplied SILENT HILL f
+// NS Layout package reuses the same transactional install/restore safety path.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -46,17 +49,20 @@ public sealed class GameGlyphPatchPackage
 {
     public static readonly string[] FileNames = { "PRO2_PBZ_Glyphs_0_P.pak", "PRO2_PBZ_Glyphs_0_P.utoc", "PRO2_PBZ_Glyphs_0_P.ucas" };
     public GameGlyphPatchManifest Manifest { get; }
+    public IReadOnlyList<string> PatchFileNames { get; }
     private readonly Dictionary<string, byte[]> files;
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
-    public GameGlyphPatchPackage(GameGlyphPatchManifest manifest, IReadOnlyDictionary<string, byte[]> contents)
+    public GameGlyphPatchPackage(GameGlyphPatchManifest manifest, IReadOnlyDictionary<string, byte[]> contents,
+        IReadOnlyList<string>? allowedFileNames = null, bool requireGameIdentity = true)
     {
+        IReadOnlyList<string> allowed = allowedFileNames ?? FileNames;
         if (string.IsNullOrWhiteSpace(manifest.Version) || manifest.Version.Length > 100 ||
             manifest.PreviousFileSets.Any(p => string.IsNullOrWhiteSpace(p.Version) || p.Version.Length > 100))
             throw new InvalidDataException("图标补丁版本信息无效。");
-        ValidateFileSet(manifest.Files);
-        if (!IsHash(manifest.TestedGameExeSha256) || !IsHash(manifest.TestedGameUtocSha256))
+        ValidateFileSet(manifest.Files, allowed);
+        if (requireGameIdentity && (!IsHash(manifest.TestedGameExeSha256) || !IsHash(manifest.TestedGameUtocSha256)))
             throw new InvalidDataException("图标补丁的游戏版本校验信息不完整。");
-        foreach (var previous in manifest.PreviousFileSets) ValidateFileSet(previous.Files);
+        foreach (var previous in manifest.PreviousFileSets) ValidateFileSet(previous.Files, allowed);
         files = new(StringComparer.OrdinalIgnoreCase);
         foreach (var file in manifest.Files)
         {
@@ -66,6 +72,7 @@ public sealed class GameGlyphPatchPackage
             files.Add(file.Name, bytes.ToArray());
         }
         Manifest = manifest;
+        PatchFileNames = manifest.Files.Select(file => file.Name).ToArray();
     }
     public byte[] GetFileBytes(string name) => files[name].ToArray();
     public static GameGlyphPatchPackage LoadEmbedded(Assembly? assembly = null)
@@ -76,7 +83,7 @@ public sealed class GameGlyphPatchPackage
         if (stream.Length > 131072) throw new InvalidDataException("图标补丁清单过大。");
         var manifest = JsonSerializer.Deserialize<GameGlyphPatchManifest>(stream, JsonOptions) ?? throw new InvalidDataException("图标补丁清单无效。");
         var data = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        ValidateFileSet(manifest.Files);
+        ValidateFileSet(manifest.Files, FileNames);
         foreach (var file in manifest.Files)
         {
             using var input = assembly.GetManifestResourceStream("Embedded.GameGlyph.PBZ.File." + file.Name) ??
@@ -90,10 +97,10 @@ public sealed class GameGlyphPatchPackage
     internal bool IsKnownFile(string name, long length, string hash) => KnownSets.Any(set => set.Files.Any(f =>
         f.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && f.Length == length && f.Sha256.Equals(hash, StringComparison.OrdinalIgnoreCase)));
     private static bool IsHash(string value) => Regex.IsMatch(value, "\\A[0-9a-fA-F]{64}\\z");
-    private static void ValidateFileSet(List<GameGlyphPatchFile> files)
+    private static void ValidateFileSet(List<GameGlyphPatchFile> files, IReadOnlyList<string> allowedFileNames)
     {
         if (files.Count != 3 || files.Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != 3 ||
-            files.Any(f => !FileNames.Contains(f.Name, StringComparer.Ordinal) || f.Length is < 1 or > 16777216 || !IsHash(f.Sha256)))
+            files.Any(f => !allowedFileNames.Contains(f.Name, StringComparer.Ordinal) || f.Length is < 1 or > 16777216 || !IsHash(f.Sha256)))
             throw new InvalidDataException("图标补丁文件清单无效。");
     }
 }
@@ -102,18 +109,21 @@ public sealed class GameGlyphPatchPackage
 public sealed class GameGlyphPatchService
 {
     private readonly GameGlyphPatchPackage package;
+    private readonly GameModProfile profile;
     private readonly string dataRoot;
     private readonly Func<string, bool> isGameRunning;
     private readonly Func<IEnumerable<string>> steamRoots;
     private static readonly JsonSerializerOptions WriteJson = new() { WriteIndented = true };
     public const string SteamAppId = "4115450";
+    public GameModProfile Profile => profile;
     public GameGlyphPatchService(GameGlyphPatchPackage? package = null, string? dataRoot = null,
-        Func<string, bool>? runningProbe = null, Func<IEnumerable<string>>? steamRoots = null)
+        Func<string, bool>? runningProbe = null, Func<IEnumerable<string>>? steamRoots = null, GameModProfile? profile = null)
     {
+        this.profile = profile ?? GameModProfiles.PhantomBladeZero;
         this.package = package ?? GameGlyphPatchPackage.LoadEmbedded();
         this.dataRoot = Path.GetFullPath(dataRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "PRO2WirelessReceiverControlBoard", "game_glyphs", "PBZ"));
-        isGameRunning = runningProbe ?? IsGameRunning;
+            "PRO2WirelessReceiverControlBoard", this.profile.StateFolderRelative));
+        isGameRunning = runningProbe ?? IsGameRunningForProfile;
         this.steamRoots = steamRoots ?? ReadSteamRoots;
     }
     public Task<GameGlyphPatchSnapshot> InspectAsync(string path, CancellationToken cancellationToken = default) =>
@@ -123,7 +133,10 @@ public sealed class GameGlyphPatchService
     public Task<GameGlyphPatchResult> RestoreAsync(string path, CancellationToken cancellationToken = default) =>
         Task.Run(() => Change(path, true, cancellationToken), cancellationToken);
 
-    public static string? NormalizeGameRoot(string path)
+    public static string? NormalizeGameRoot(string path) =>
+        NormalizeGameRoot(path, GameModProfiles.PhantomBladeZero);
+
+    public static string? NormalizeGameRoot(string path, GameModProfile profile)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
         try
@@ -132,8 +145,8 @@ public sealed class GameGlyphPatchService
             if (File.Exists(candidate)) candidate = Path.GetDirectoryName(candidate)!;
             for (int n = 0; n < 8 && !string.IsNullOrWhiteSpace(candidate); n++)
             {
-                if (File.Exists(Path.Combine(candidate, "platform", "steam", "PBZ.exe")) &&
-                    Directory.Exists(Path.Combine(candidate, "ProjectPBZ", "Content", "Paks")))
+                if (File.Exists(Path.Combine(candidate, profile.MarkerRelativePath)) &&
+                    Directory.Exists(Path.Combine(candidate, profile.PaksRelativePath)))
                     return Path.TrimEndingDirectorySeparator(candidate);
                 candidate = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(candidate));
             }
@@ -167,37 +180,39 @@ public sealed class GameGlyphPatchService
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException) { }
         }
         var found = new Dictionary<string, GameGlyphInstallation>(StringComparer.OrdinalIgnoreCase);
+        string expectedManifest = profile.SteamAppId.Length > 0 ? "appmanifest_" + profile.SteamAppId + ".acf" : "";
         foreach (var root in roots)
         {
             string apps = Path.Combine(root, "steamapps");
             if (!Directory.Exists(apps)) continue;
             IEnumerable<string> manifests;
-            try { manifests = Directory.EnumerateFiles(apps, "appmanifest_*.acf").OrderBy(p => Path.GetFileName(p).Equals("appmanifest_" + SteamAppId + ".acf", StringComparison.OrdinalIgnoreCase) ? 0 : 1).ToArray(); }
+            try { manifests = Directory.EnumerateFiles(apps, "appmanifest_*.acf").OrderBy(p => Path.GetFileName(p).Equals(expectedManifest, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ToArray(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
             foreach (var manifest in manifests)
             {
                 try
                 {
                     string text = ReadSmallText(manifest);
-                    if (!Path.GetFileName(manifest).Equals("appmanifest_" + SteamAppId + ".acf", StringComparison.OrdinalIgnoreCase) &&
-                        !text.Contains("Phantom Blade Zero", StringComparison.OrdinalIgnoreCase) &&
-                        !text.Contains("\"PBZ\"", StringComparison.OrdinalIgnoreCase)) continue;
+                    bool idMatch = expectedManifest.Length > 0 && Path.GetFileName(manifest).Equals(expectedManifest, StringComparison.OrdinalIgnoreCase);
+                    if (!idMatch && !profile.SteamNameMarkers.Any(marker => text.Contains(marker, StringComparison.OrdinalIgnoreCase))) continue;
                     var app = Child(ParseVdf(text), "AppState");
                     var appid = Value(app, "appid"); var name = Value(app, "name"); var install = Value(app, "installdir");
-                    if (appid != SteamAppId && !name.Contains("Phantom Blade Zero", StringComparison.OrdinalIgnoreCase) && !install.Equals("PBZ", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!idMatch && !profile.SteamNameMarkers.Any(marker =>
+                            name.Contains(marker, StringComparison.OrdinalIgnoreCase) ||
+                            install.Contains(marker, StringComparison.OrdinalIgnoreCase))) continue;
                     if (install.Length == 0 || Path.IsPathRooted(install) || install.Split('/', '\\').Any(p => p is "." or "..")) continue;
                     string common = Path.GetFullPath(Path.Combine(apps, "common"));
                     string candidate = Path.GetFullPath(Path.Combine(common, install));
                     if (!candidate.StartsWith(common + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
-                    var game = NormalizeGameRoot(candidate);
-                    if (game != null) found[game] = new(game, string.IsNullOrWhiteSpace(name) ? "影之刃零" : name, appid, "Steam 游戏清单");
+                    var game = NormalizeGameRoot(candidate, profile);
+                    if (game != null) found[game] = new(game, string.IsNullOrWhiteSpace(name) ? profile.DisplayName : name, appid, "Steam 游戏清单");
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException) { }
             }
-            foreach (var folder in new[] { "PBZ", "Phantom Blade Zero", "PhantomBladeZero" })
+            foreach (var folder in profile.SteamCommonFolderNames)
             {
-                var game = NormalizeGameRoot(Path.Combine(apps, "common", folder));
-                if (game != null && !found.ContainsKey(game)) found[game] = new(game, "影之刃零", "", "Steam 游戏目录");
+                var game = NormalizeGameRoot(Path.Combine(apps, "common", folder), profile);
+                if (game != null && !found.ContainsKey(game)) found[game] = new(game, profile.DisplayName, "", "Steam 游戏目录");
             }
         }
         return found.Values.OrderBy(i => i.GameRoot, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -205,31 +220,59 @@ public sealed class GameGlyphPatchService
 
     private GameGlyphPatchSnapshot Inspect(string path, CancellationToken ct)
     {
-        string? root = NormalizeGameRoot(path);
-        if (root == null) return new(GameGlyphPatchStatus.MissingGame, path ?? "", "未找到《影之刃零》。请选择游戏目录或 PBZ.exe。", false, false, false, false, Path.Combine(dataRoot, "operations.log"));
-        string target = Path.Combine(root, "ProjectPBZ", "Content", "Paks"); string log = LogPath(root);
+        string? root = NormalizeGameRoot(path, profile);
+        if (root == null) return new(GameGlyphPatchStatus.MissingGame, path ?? "",
+            $"未找到《{profile.DisplayName}》。请选择游戏目录或 {Path.GetFileName(profile.MarkerRelativePath)}。",
+            false, false, false, false, Path.Combine(dataRoot, "operations.log"));
+        string target = profile.TargetDirectory(root); string log = LogPath(root);
         try
         {
             ct.ThrowIfCancellationRequested();
+            if (File.Exists(target)) return new(GameGlyphPatchStatus.Failed, root, "目标模组目录被同名文件占用：" + target, false, false, false, false, log, "", package.Manifest.Version);
             var existing = ReadExisting(target, ct);
             bool conflict = existing.Any(f => !package.IsKnownFile(f.Name, f.Length, f.Sha256));
             bool running = isGameRunning(root);
             string version = package.KnownSets.FirstOrDefault(set => set.Files.All(f => existing.Any(e => Same(f, e))))?.Version ?? "";
-            bool exactBuild = File.Exists(Path.Combine(target, "ProjectPBZ-Windows.utoc")) &&
-                Hash(Path.Combine(root, "platform", "steam", "PBZ.exe"), ct).Equals(package.Manifest.TestedGameExeSha256, StringComparison.OrdinalIgnoreCase) &&
-                Hash(Path.Combine(target, "ProjectPBZ-Windows.utoc"), ct).Equals(package.Manifest.TestedGameUtocSha256, StringComparison.OrdinalIgnoreCase);
-            var resourceCheck = exactBuild ? new GameGlyphCompatibilityResult(true, "已验证的游戏版本。") :
-                GameGlyphCompatibility.Check(target, package.GetFileBytes("PRO2_PBZ_Glyphs_0_P.utoc"), ct);
+            bool exactBuild = false;
+            GameGlyphCompatibilityResult resourceCheck;
+            if (!profile.VerifyGameCompatibility)
+                resourceCheck = new(true, "已找到有效游戏目录和安装标记。");
+            else
+            {
+                string paksDirectory = profile.ModSubdirectory.Length == 0 ? target : Path.Combine(root, profile.PaksRelativePath);
+                string compatibilityUtoc = Path.Combine(paksDirectory, profile.CompatibilityUtocFileName);
+                exactBuild = profile.CompatibilityUtocFileName.Length > 0 && profile.OverlayUtocAssetName.Length > 0 &&
+                    File.Exists(compatibilityUtoc) &&
+                    Hash(Path.Combine(root, profile.MarkerRelativePath), ct).Equals(package.Manifest.TestedGameExeSha256, StringComparison.OrdinalIgnoreCase) &&
+                    Hash(compatibilityUtoc, ct).Equals(package.Manifest.TestedGameUtocSha256, StringComparison.OrdinalIgnoreCase);
+                resourceCheck = exactBuild ? new GameGlyphCompatibilityResult(true, "已验证的游戏版本。") :
+                    GameGlyphCompatibility.Check(paksDirectory, package.GetFileBytes(profile.OverlayUtocAssetName), ct);
+            }
             bool compatible = resourceCheck.Compatible;
             string compatibilityNote = exactBuild ? "" : "\n" + resourceCheck.Detail;
             bool canRestore = existing.Count > 0 && !conflict && !running;
-            bool canApply = compatible && !conflict && !running && (version != package.Manifest.Version || existing.Count != 3);
-            if (conflict) return new(GameGlyphPatchStatus.Conflict, root, "同名补丁文件被其他内容占用或修改；不会覆盖或删除。", compatible, running, false, false, log, version, package.Manifest.Version);
-            if (running) return new(GameGlyphPatchStatus.Busy, root, "请先正常退出游戏，再安装或还原图标。助手可以保持运行。", compatible, true, false, false, log, version, package.Manifest.Version);
-            if (!compatible) return new(GameGlyphPatchStatus.UnsupportedVersion, root, "当前游戏的图标资源结构不匹配，可还原旧补丁。" + compatibilityNote, false, false, false, canRestore, log, version, package.Manifest.Version, resourceCheck.Detail);
-            if (version.Length > 0) return new(GameGlyphPatchStatus.Installed, root, (version == package.Manifest.Version ? "已使用 Pro2 按键图标。" : "检测到旧图标补丁，可以更新。") + compatibilityNote, true, false, canApply, canRestore, log, version, package.Manifest.Version, resourceCheck.Detail);
-            if (existing.Count > 0) return new(GameGlyphPatchStatus.Partial, root, "图标补丁不完整，可以修复或还原。", true, false, true, true, log, "", package.Manifest.Version);
-            return new(GameGlyphPatchStatus.NotInstalled, root, "可以为此游戏安装 Pro2 按键图标。" + compatibilityNote, true, false, true, false, log, "", package.Manifest.Version, resourceCheck.Detail);
+            bool canApply = compatible && !conflict && !running && (version != package.Manifest.Version || existing.Count != package.PatchFileNames.Count);
+            bool isPbz = profile.Key == GameModProfiles.PhantomBladeZero.Key;
+            if (conflict) return new(GameGlyphPatchStatus.Conflict, root,
+                isPbz ? "同名补丁文件被其他内容占用或修改；不会覆盖或删除。" : "同名 MOD 文件被其他内容占用或修改；不会覆盖或删除。",
+                compatible, running, false, false, log, version, package.Manifest.Version);
+            if (running) return new(GameGlyphPatchStatus.Busy, root,
+                isPbz ? "请先正常退出游戏，再安装或还原图标。助手可以保持运行。" : $"请先正常退出《{profile.DisplayName}》，再安装或卸载 {profile.ModTitle}。助手可以保持运行。",
+                compatible, true, false, false, log, version, package.Manifest.Version);
+            if (!compatible) return new(GameGlyphPatchStatus.UnsupportedVersion, root,
+                (isPbz ? "当前游戏的图标资源结构不匹配，可还原旧补丁。" : "当前游戏版本未通过兼容性检查，可还原旧补丁。") + compatibilityNote,
+                false, false, false, canRestore, log, version, package.Manifest.Version, resourceCheck.Detail);
+            if (version.Length > 0) return new(GameGlyphPatchStatus.Installed, root,
+                (version == package.Manifest.Version
+                    ? (isPbz ? "已使用 Pro2 按键图标。" : $"已安装 {profile.ModTitle}。")
+                    : (isPbz ? "检测到旧图标补丁，可以更新。" : $"检测到旧版 {profile.DisplayName} NS 布局 MOD，可以更新。")) + compatibilityNote,
+                true, false, canApply, canRestore, log, version, package.Manifest.Version, resourceCheck.Detail);
+            if (existing.Count > 0) return new(GameGlyphPatchStatus.Partial, root,
+                isPbz ? "图标补丁不完整，可以修复或还原。" : "MOD 文件不完整，可以修复或卸载。",
+                true, false, true, true, log, "", package.Manifest.Version);
+            return new(GameGlyphPatchStatus.NotInstalled, root,
+                (isPbz ? "可以为此游戏安装 Pro2 按键图标。" : $"可以安装 {profile.ModTitle}。") + compatibilityNote,
+                true, false, true, false, log, "", package.Manifest.Version, resourceCheck.Detail);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -242,7 +285,7 @@ public sealed class GameGlyphPatchService
         if (!(restore ? before.CanRestore : before.CanInstall))
             return new(!restore && before.Status == GameGlyphPatchStatus.Installed && before.InstalledPatchVersion == package.Manifest.Version,
                 false, before.Message, before, before.LogPath);
-        string root = before.GameRoot, target = Path.Combine(root, "ProjectPBZ", "Content", "Paks");
+        string root = before.GameRoot, target = profile.TargetDirectory(root);
         string op = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff") + "-" + Guid.NewGuid().ToString("N");
         string stateDir = StateDirectory(root), backup = Path.Combine(stateDir, "backups", op);
         var written = new List<string>(); var deleted = new List<string>(); var staged = new List<string>();
@@ -255,7 +298,9 @@ public sealed class GameGlyphPatchService
             // different when UAC uses a second administrator account or a Steam
             // library is reached through a junction. A kernel-owned temporary
             // lock in Paks serializes those callers without changing user files.
-            using var installationLock = new FileStream(Path.Combine(target, ".pro2-glyph-operation.lock"),
+            Directory.CreateDirectory(target);
+            string lockName = profile.Key == GameModProfiles.PhantomBladeZero.Key ? ".pro2-glyph-operation.lock" : ".pro2-mod-operation.lock";
+            using var installationLock = new FileStream(Path.Combine(target, lockName),
                 FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
             before = Inspect(root, ct);
             if (!(restore ? before.CanRestore : before.CanInstall)) return new(false, false, before.Message, before, before.LogPath);
@@ -266,7 +311,7 @@ public sealed class GameGlyphPatchService
                 string saved = Path.Combine(backup, file.Name);
                 File.Copy(Path.Combine(target, file.Name), saved, false);
                 if (!Hash(saved, ct).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("修改前的图标备份校验失败，未继续操作。");
+                    throw new InvalidDataException("修改前的模组文件备份校验失败，未继续操作。");
             }
             AtomicJson(Path.Combine(backup, "before.json"), new { Root = root, Operation = restore ? "Restore" : "Apply", Expected = package.Manifest.Version, Existing = existing, CreatedUtc = DateTimeOffset.UtcNow });
             Log(root, op, "begin", new { restore, version = package.Manifest.Version, compatibility = before.CompatibilityDetail, existing = existing.Select(f => f.Name).ToArray(), originalArchivesOverwritten = false });
@@ -277,7 +322,7 @@ public sealed class GameGlyphPatchService
                     string temp = Path.Combine(target, "." + file.Name + "." + op + ".tmp");
                     using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     { staged.Add(temp); var bytes = package.GetFileBytes(file.Name); output.Write(bytes); output.Flush(true); }
-                    if (!Hash(temp, ct).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("图标补丁临时文件校验失败。");
+                    if (!Hash(temp, ct).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("模组临时文件校验失败。");
                 }
             }
             ct.ThrowIfCancellationRequested();
@@ -285,7 +330,7 @@ public sealed class GameGlyphPatchService
             foreach (var file in existing)
             {
                 string dest = Path.Combine(target, file.Name);
-                if (!Hash(dest, ct).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("补丁文件在操作期间发生变化。");
+                if (!Hash(dest, ct).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("模组文件在操作期间发生变化。");
                 File.Delete(dest); deleted.Add(file.Name);
             }
             if (!restore)
@@ -294,7 +339,7 @@ public sealed class GameGlyphPatchService
                 {
                     var file = package.Manifest.Files[i]; string dest = Path.Combine(target, file.Name);
                     File.Move(staged[i], dest, false); written.Add(file.Name);
-                    if (!Hash(dest, CancellationToken.None).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("图标补丁安装后校验失败。");
+                    if (!Hash(dest, CancellationToken.None).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("模组安装后校验失败。");
                 }
             }
             AtomicJson(Path.Combine(stateDir, "state.json"), new { Root = root, Installed = !restore, PatchVersion = package.Manifest.Version,
@@ -307,7 +352,11 @@ public sealed class GameGlyphPatchService
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { logWarning = " 操作已完成，但日志追加失败；备份与状态记录已保留。"; }
             var after = Inspect(root, CancellationToken.None);
-            return new(true, false, (restore ? "已还原游戏原有图标。" : "已安装 Pro2 按键图标，下次启动游戏生效。") + logWarning, after, after.LogPath);
+            bool isPbz = profile.Key == GameModProfiles.PhantomBladeZero.Key;
+            string success = restore
+                ? (isPbz ? "已还原游戏原有图标。" : "已卸载 SHf NS 布局 MOD；游戏原始文件未改动。")
+                : (isPbz ? "已安装 Pro2 按键图标，下次启动游戏生效。" : $"已安装 {profile.ModTitle}，下次启动游戏生效。");
+            return new(true, false, success + logWarning, after, after.LogPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OperationCanceledException)
         {
@@ -328,7 +377,8 @@ public sealed class GameGlyphPatchService
             }
             try { Log(root, op, "failed", new { error = ex.Message, backup, rollbackErrors }); } catch { }
             bool elevation = ex is UnauthorizedAccessException;
-            string message = elevation ? "游戏目录需要管理员权限。请授权后重试。" : "图标操作未完成：" + ex.Message;
+            string message = elevation ? "游戏目录需要管理员权限。请授权后重试。" :
+                (profile.Key == GameModProfiles.PhantomBladeZero.Key ? "图标操作未完成：" : "MOD 操作未完成：") + ex.Message;
             if (rollbackErrors.Count > 0) message += " 部分恢复失败，备份位于：" + backup;
             var snapshot = Inspect(root, CancellationToken.None);
             return new(false, elevation && rollbackErrors.Count == 0, message, snapshot, before.LogPath);
@@ -336,13 +386,18 @@ public sealed class GameGlyphPatchService
         finally
         {
             foreach (var temp in staged) { try { if (File.Exists(temp)) File.Delete(temp); } catch { } }
+            if (profile.ModSubdirectory.Length > 0 && Directory.Exists(target))
+            {
+                try { if (!Directory.EnumerateFileSystemEntries(target).Any()) Directory.Delete(target, false); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
         }
     }
 
     private List<GameGlyphPatchFile> ReadExisting(string target, CancellationToken ct)
     {
         var result = new List<GameGlyphPatchFile>();
-        foreach (var name in GameGlyphPatchPackage.FileNames)
+        foreach (var name in package.PatchFileNames)
         {
             string path = Path.Combine(target, name);
             if (Directory.Exists(path)) throw new InvalidDataException("补丁文件名被同名目录占用。");
@@ -373,9 +428,10 @@ public sealed class GameGlyphPatchService
         try { File.WriteAllText(temp, JsonSerializer.Serialize(value, WriteJson), new UTF8Encoding(false)); File.Move(temp, path, true); }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
-    private static bool IsGameRunning(string root)
+    private bool IsGameRunningForProfile(string root)
     {
-        foreach (var process in Process.GetProcessesByName("PBZ"))
+        foreach (string processName in profile.RunningProcessNames)
+        foreach (var process in Process.GetProcessesByName(processName))
         {
             using (process)
             {
@@ -384,7 +440,7 @@ public sealed class GameGlyphPatchService
                     var path = process.MainModule?.FileName;
                     if (path == null || path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return true;
                 }
-                catch { return true; } // An inaccessible PBZ process is safer to treat as running.
+                catch { return true; } // An inaccessible game process is safer to treat as running.
             }
         }
         return false;

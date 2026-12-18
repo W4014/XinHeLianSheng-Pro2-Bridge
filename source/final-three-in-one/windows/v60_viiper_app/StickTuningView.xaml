@@ -1,0 +1,177 @@
+<!-- Fork addition (2026-12-17, DeepSeek ds1214): standalone top-level stick tuning page.
+     v4.4.3-stick.3: independent from key mapping; fixed 1:1 linear has no slider. -->
+<UserControl x:Class="Y700Switch2V60Viiper.StickTuningView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Y700Switch2V60Viiper">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+        <Style x:Key="CurveSideToggle" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="12,7"/>
+            <Setter Property="Margin" Value="0,0,7,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="#47A68A"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="#083329"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <StackPanel Margin="0,0,4,0">
+        <Border Style="{DynamicResource Card}" Padding="16,13" Margin="0,0,0,12">
+            <StackPanel>
+                <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                        <Button x:Name="SaveStickTuningButton" Content="保存摇杆调校" Command="{Binding SaveStickDeadzonesCommand}"
+                                Style="{DynamicResource Primary}" Padding="16,9" Margin="0,0,8,0"
+                                ToolTip="只保存这一页的左右摇杆死区、反死区和曲线，不会保存键位映射"/>
+                        <Button Content="恢复默认调校" Command="{Binding ResetStickDeadzonesCommand}" Padding="14,9" Margin="0"/>
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="摇杆调校" FontSize="20" FontWeight="SemiBold"/>
+                        <TextBlock Text="独立设置中心死区、反死区与左右响应曲线" Style="{DynamicResource MutedText}" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+        <Border Style="{DynamicResource Card}" Padding="16,13" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Text="中心死区与反死区" FontSize="16" FontWeight="SemiBold"/>
+                <TextBlock Text="四种输出模式共用；只调整校准后的摇杆输出。" Style="{DynamicResource MutedText}" Margin="0,3,0,10"/>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="24"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="中心死区（内死区）" FontWeight="SemiBold"/>
+                        <TextBlock Text="先裁掉中心附近的小幅输入；0% 关闭，漂移时可适当调高。" Style="{DynamicResource MutedText}" Margin="0,3,0,0"/>
+                        <DockPanel Margin="0,9,0,0">
+                            <TextBlock Text="左摇杆" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding LeftStickDeadzoneText}" HorizontalAlignment="Right"/>
+                        </DockPanel>
+                        <Slider Minimum="0" Maximum="20" TickFrequency="0.5" SmallChange="0.5" LargeChange="1" IsSnapToTickEnabled="True" Value="{Binding LeftStickDeadzone, Mode=TwoWay}" Margin="0,5,0,8" AutomationProperties.Name="左摇杆死区"/>
+                        <DockPanel>
+                            <TextBlock Text="右摇杆" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding RightStickDeadzoneText}" HorizontalAlignment="Right"/>
+                        </DockPanel>
+                        <Slider Minimum="0" Maximum="20" TickFrequency="0.5" SmallChange="0.5" LargeChange="1" IsSnapToTickEnabled="True" Value="{Binding RightStickDeadzone, Mode=TwoWay}" Margin="0,5,0,2" AutomationProperties.Name="右摇杆死区"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="反死区（穿过游戏内死区）" FontWeight="SemiBold"/>
+                        <TextBlock Text="有效的小幅输入会被放大到至少这个输出比例，并平滑接回满行程；0% 关闭。仅正中心保持归零。" Style="{DynamicResource MutedText}" Margin="0,3,0,0"/>
+                        <DockPanel Margin="0,9,0,0">
+                            <TextBlock Text="左摇杆" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding LeftStickAntiDeadzoneText}" HorizontalAlignment="Right"/>
+                        </DockPanel>
+                        <Slider Minimum="0" Maximum="50" TickFrequency="0.5" SmallChange="0.5" LargeChange="1" IsSnapToTickEnabled="True" Value="{Binding LeftStickAntiDeadzone, Mode=TwoWay}" Margin="0,5,0,8" AutomationProperties.Name="左摇杆反死区"/>
+                        <DockPanel>
+                            <TextBlock Text="右摇杆" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding RightStickAntiDeadzoneText}" HorizontalAlignment="Right"/>
+                        </DockPanel>
+                        <Slider Minimum="0" Maximum="50" TickFrequency="0.5" SmallChange="0.5" LargeChange="1" IsSnapToTickEnabled="True" Value="{Binding RightStickAntiDeadzone, Mode=TwoWay}" Margin="0,5,0,2" AutomationProperties.Name="右摇杆反死区"/>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
+        <Border Style="{DynamicResource Card}" Padding="16,13" Margin="0,0,0,12">
+            <StackPanel>
+                <StackPanel>
+                    <TextBlock Text="响应曲线" FontSize="16" FontWeight="SemiBold"/>
+                    <WrapPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <RadioButton x:Name="LeftCurveToggle" GroupName="StickCurveSide" Content="{Binding LeftCurveButtonLabel}"
+                                     IsChecked="{Binding IsEditingLeftCurve, Mode=TwoWay}" Style="{StaticResource CurveSideToggle}"
+                                     AutomationProperties.Name="编辑左摇杆响应曲线"/>
+                        <RadioButton x:Name="RightCurveToggle" GroupName="StickCurveSide" Content="{Binding RightCurveButtonLabel}"
+                                     IsChecked="{Binding IsEditingRightCurve, Mode=TwoWay}" Style="{StaticResource CurveSideToggle}"
+                                     AutomationProperties.Name="编辑右摇杆响应曲线"/>
+                    </WrapPanel>
+                </StackPanel>
+                <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="250"/><ColumnDefinition Width="18"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="曲线预设" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,2"/>
+                        <ComboBox x:Name="StickCurvePresetPicker" ItemsSource="{Binding StickCurveOptions}" DisplayMemberPath="Label"
+                                  SelectedValuePath="Preset" SelectedValue="{Binding SelectedStickCurve, Mode=TwoWay}"
+                                  AutomationProperties.Name="当前摇杆的曲线预设" Margin="0,5,0,0"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" Text="{Binding SelectedStickCurveDescription}" Style="{DynamicResource MutedText}"
+                               VerticalAlignment="Center" TextWrapping="Wrap"/>
+                </Grid>
+                <Grid Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="360"/><ColumnDefinition Width="20"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <local:StickCurvePlot x:Name="StickCurvePreview" Width="360" Height="360" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                          PlotState="{Binding StickCurvePlotState}"
+                                          AutomationProperties.Name="摇杆响应曲线正方形预览"
+                                          ToolTip="虚线为 1:1 参考线。自定义模式下，直接拖动内部圆点可同时改变输入位置与输出幅度。"/>
+                    <Border Grid.Column="2" Width="360" HorizontalAlignment="Left" VerticalAlignment="Top" MinHeight="360"
+                            Background="{DynamicResource CanvasBrush}" CornerRadius="12" Padding="18,16">
+                        <Grid>
+                            <StackPanel x:Name="LinearCurveControls" Visibility="{Binding IsLinearStickCurve, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="线性 · 1:1" FontSize="16" FontWeight="SemiBold"/>
+                                <TextBlock Text="y = x" FontSize="28" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" Margin="0,8,0,6"/>
+                                <TextBlock Text="固定等比例，无强度／斜率滑块" FontWeight="SemiBold" FontSize="13"/>
+                                <TextBlock Text="线性模式始终按 1:1 输出，输入与输出等比例；这里没有可拖动的斜率滑块。若想微调中心附近的手感，请选择「精准 · 缓入」或「灵敏 · 快出」并调整它们的强度。" Style="{DynamicResource MutedText}" Margin="0,8,0,0"/>
+                            </StackPanel>
+                            <StackPanel x:Name="CurveStrengthControls" Visibility="{Binding IsAdjustableStickCurve, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="{Binding CurveStrengthLabel}" FontSize="16" FontWeight="SemiBold"/>
+                                <TextBlock Text="{Binding CurvePresetStrengthText}" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" Margin="0,6,0,4"/>
+                                <Slider x:Name="CurvePresetStrengthSlider" Minimum="0" Maximum="100" TickFrequency="1" SmallChange="1" LargeChange="5"
+                                        IsSnapToTickEnabled="True" Value="{Binding CurvePresetStrength, Mode=TwoWay}"
+                                        AutomationProperties.Name="预设曲线强度" Margin="0,6,0,2"/>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="0 · 更弱" Style="{DynamicResource MutedText}" FontSize="11" HorizontalAlignment="Left"/>
+                                    <TextBlock Grid.Column="1" Text="50 · 默认" Style="{DynamicResource MutedText}" FontSize="11" HorizontalAlignment="Center"/>
+                                    <TextBlock Grid.Column="2" Text="100 · 更强" Style="{DynamicResource MutedText}" FontSize="11" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <TextBlock Text="{Binding CurveStrengthHint}" Style="{DynamicResource MutedText}"/>
+                                <Border Height="1" Background="{DynamicResource Line}" Margin="0,14,0,12"/>
+                                <TextBlock Text="方向说明" FontWeight="SemiBold" FontSize="12"/>
+                                <TextBlock Text="滑块向右统一表示增强当前预设；50 是默认手感。左右摇杆的强度和预设分别保存。" Style="{DynamicResource MutedText}" Margin="0,5,0,0"/>
+                            </StackPanel>
+                            <StackPanel x:Name="CurveCustomControls" Visibility="{Binding IsCustomStickCurve, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <TextBlock Text="自定义关键点" FontSize="16" FontWeight="SemiBold"/>
+                                <TextBlock Text="{Binding CurveKeyPointCountText}" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" Margin="0,7,0,0"/>
+                                <Button x:Name="AddCurveKeyPointButton" Content="＋ 添加关键点" Command="{Binding AddCurveKeyPointCommand}"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,10" Margin="0,14,0,0"
+                                        ToolTip="在最长线段的中点插入一个新关键点，最多 9 个（含两个端点）"/>
+                                <Button x:Name="RemoveCurveKeyPointButton" Content="－ 删除选中点" Command="{Binding RemoveCurveKeyPointCommand}"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,10" Margin="0,0,0,0"
+                                        ToolTip="删除当前选中的内部关键点，至少保留 3 个（含两个端点）；端点不能删除"/>
+                                <Border Background="White" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,12,0,0">
+                                    <TextBlock Text="{Binding SelectedCurveKeyPointText}" Style="{DynamicResource MutedText}" Foreground="{DynamicResource Ink}"/>
+                                </Border>
+                                <Border Height="1" Background="{DynamicResource Line}" Margin="0,14,0,12"/>
+                                <TextBlock Text="如何拖动" FontWeight="SemiBold" FontSize="12"/>
+                                <TextBlock Text="直接拖动图内圆点：上下改变输出，左右改变该点的输入位置。圆点始终位于相邻点之间且输出不回退，因此曲线保持单调。" Style="{DynamicResource MutedText}" Margin="0,5,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+                <TextBlock Text="实线：当前摇杆的曲线　·　虚线：1:1 参考。应用顺序：校准 → 中心死区 → 反死区 → 曲线；反死区不改变曲线形状。" Style="{DynamicResource MutedText}" Margin="0,8,0,0"/>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

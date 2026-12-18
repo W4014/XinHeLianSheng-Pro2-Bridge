@@ -1,12 +1,21 @@
 # PRO2 手柄助手 · PRO2 Controller Assistant
 
 > [!IMPORTANT]
-> **W4014 摇杆调校分支版 · `v4.4.1-stick.1`**  
-> 这是从上游当前 `main`（**v4.4.0**，提交 `dd2e342`）分出的非官方分支，保留原 [Apache-2.0 许可](LICENSE)、[第三方声明](NOTICE.md) 与版权归属。新增**左右独立摇杆反死区**、**线性／精准／灵敏三种响应预设**，以及可拖动节点或滑块编辑的**自定义曲线**；默认手感与旧配置保持兼容。  
-> **[下载分支版（本机模式，Windows x64）](https://github.com/W4014/XinHeLianSheng-Pro2-Bridge/releases/download/pro2-v4.4.1-stick.1/PRO2ControllerAssistant-v4.4.1-stick.1-local-only-win-x64.exe)** · [SHA-256](https://github.com/W4014/XinHeLianSheng-Pro2-Bridge/releases/download/pro2-v4.4.1-stick.1/SHA256SUMS.txt) · [使用与算法说明](docs/STICK-TUNING.md) · [分支发布说明](docs/RELEASE-FORK-v4.4.1-stick.1.md) · [修改与许可声明](FORK_NOTICE.md)  
-> 该附件是未签名的**仅本机模式**纯软件构建，不含可选蓝牙转发运行包；完整构建见 [源码构建说明](source/final-three-in-one/README.md)。本次发布仅完成离线自动验证，未做实体手柄实测。
+> **摇杆调校 + NS 布局 MOD 分支版 · `v4.5.2-mod.6` GitHub 发布**  
+> **开发署名：本分支由 DeepSeek（ds1214 模型）开发；实机功能、轮盘修正效果由用户自行测试确认。**  
+> 这是从上游当前 `main`（**v4.4.0**，提交 `dd2e342`）分出的非官方分支，保留原 [Apache-2.0 许可](LICENSE)、[第三方声明](NOTICE.md) 与版权归属。顶部标签现有 **手柄｜震动｜摇杆调校｜ns布局mod｜键位映射｜设置**。新「ns布局mod」独立管理游戏模组：保留《影之刃零》Pro2 按键图标补丁，并新增所提供 **SHf NS 布局 MOD v1.3 轮盘对齐修正版** 的事务式安装/卸载；页面写明更多游戏支持敬请期待。所提供包实际目标是 **SILENT HILL f／寂静岭 f**（`SHf.exe`），不是《寂静岭 2》重制版。摇杆页继续提供左右独立反死区／曲线，线性固定 1:1 无滑块，自定义 3–9 个可拖动点。v4.5.1 精简摇杆页说明文字，并把左右摇杆选择移到「响应曲线」标题下方左侧；v4.5.2 删除摇杆调校页空的状态绿框，以及 ns布局mod 页头说明文字连同其绿框。  
+> **[GitHub Release v4.5.2-mod.6](https://github.com/W4014/XinHeLianSheng-Pro2-Bridge/releases/tag/pro2-v4.5.2-mod.6)** · [摇杆调校说明](docs/STICK-TUNING.md) · [NS 布局 MOD 说明](docs/NS-LAYOUT-MOD.md) · [v4.5.2 发布说明](docs/RELEASE-FORK-v4.5.2-mod.6.md) · [修改与许可声明](FORK_NOTICE.md)  
+> 发布附件是未签名的仅本机模式纯软件构建；离线自动验证由开发过程完成，真实游戏与手柄效果由用户自行测试。
 >
-> **English:** Unofficial W4014 fork based on upstream v4.4.0 (`main` at `dd2e342`), with independent anti-deadzone for both sticks, three response presets (Linear, Precision, Responsive) and an editable custom curve. Upstream licensing and third-party notices remain in force. The linked asset is an unsigned **local-only** build. See [stick tuning](docs/STICK-TUNING.md) and [fork notice](FORK_NOTICE.md).
+> **English:** Unofficial fork based on upstream v4.4.0 (`main` at `dd2e342`). **Developed by DeepSeek (ds1214 model); real-device functionality and the wheel-alignment result were tested and confirmed by the user.** The top-level tabs are **Controller | Vibration | Stick tuning | ns布局mod | Key mapping | Settings**. The new **ns布局mod** tab manages game mods independently: it keeps the Phantom Blade Zero glyph patch and adds transactional install/uninstall for the supplied **SHf NS Layout MOD v1.3 wheel-alignment fix**. The supplied package actually targets **SILENT HILL f** (`SHf.exe`), not the Silent Hill 2 remake. More game support is explicitly marked as coming soon. Stick tuning remains independent with per-stick anti-deadzone/curves, fixed 1:1 Linear without a slider, adjustable Precision/Responsive strength and 3–9 draggable custom points. `v4.5.1-mod.5` trimmed explanatory copy and moved the left/right selector directly below the Response curve title on the left. `v4.5.2-mod.6` removes the now-empty green status box from Stick tuning and removes the ns布局mod header disclaimer sentence together with its tinted box. Upstream licensing and third-party notices remain in force. See [stick tuning](docs/STICK-TUNING.md), [ns布局mod](docs/NS-LAYOUT-MOD.md) and [fork notice](FORK_NOTICE.md).
+
+## SILENT HILL f · NS 布局 MOD 效果对比
+
+**此分支由 DeepSeek（ds1214 模型）开发，实机效果由用户自行测试确认。**
+
+![SILENT HILL f 原版轮盘与安装 SHf NS 布局 MOD v1.3 后的对比](docs/images/fork/shf-ns-layout-comparison.jpg)
+
+*左：原版轮盘；右：NS 布局修改。SHf NS 布局 MOD v1.3 轮盘对齐修正版将按键提示改为上 X、右 A、下 B、左 Y，并修正喝药轮盘取用位置。截图由用户实际安装并测试后提供。*
 
 [简体中文](#简体中文)　|　[English](#english)　·　[v4.4.0 Ultra 更新说明 · Release notes](docs/RELEASE-v4.4.0.md)
 

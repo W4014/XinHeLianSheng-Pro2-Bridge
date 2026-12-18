@@ -1,11 +1,9 @@
-<!-- Fork modification (2026-12-17, W4014): unified stick tuning panel with
-     inner deadzone, anti-deadzone, curve presets and a custom curve editor. -->
+<!-- Fork modification (2026-12-17, DeepSeek ds1214): moved all stick tuning controls
+     out of key mapping into the standalone StickTuningView top-level tab. -->
 <UserControl x:Class="Y700Switch2V60Viiper.FaceMappingView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:Y700Switch2V60Viiper">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <UserControl.Resources>
-        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
         <Style x:Key="SourceKey" TargetType="Border">
             <Setter Property="Width" Value="51"/>
             <Setter Property="Height" Value="29"/>
@@ -87,88 +85,6 @@
                 </Style>
             </Border.Style>
             <TextBlock Text="{Binding FaceMappingNotice}" FontSize="12" Foreground="#835100" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-        </Border>
-        <Border Style="{DynamicResource Card}" Padding="12,9" Margin="0,10,0,0">
-            <Expander x:Name="StickTuningExpander" Header="摇杆调校 · 死区 / 反死区 / 曲线" IsExpanded="False">
-                <StackPanel Margin="0,8,0,0">
-                    <TextBlock Text="四种输出模式共用。只调整校准后的摇杆输出，不修改原始报文、体感或已保存的实体校准。"
-                               Style="{DynamicResource MutedText}" Margin="0,0,0,10"/>
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="24"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="中心死区（内死区）" FontWeight="SemiBold"/>
-                            <TextBlock Text="先裁掉中心附近的小幅输入；0% 关闭，漂移时可适当调高。" Style="{DynamicResource MutedText}" Margin="0,3,0,0"/>
-                            <DockPanel Margin="0,9,0,0">
-                                <TextBlock Text="左摇杆" FontWeight="SemiBold"/>
-                                <TextBlock Text="{Binding LeftStickDeadzoneText}" HorizontalAlignment="Right"/>
-                            </DockPanel>
-                            <Slider Minimum="0" Maximum="20" TickFrequency="0.5" SmallChange="0.5" LargeChange="1" IsSnapToTickEnabled="True" Value="{Binding LeftStickDeadzone, Mode=TwoWay}" Margin="0,5,0,8" AutomationProperties.Name="左摇杆死区"/>
-                            <DockPanel>
-                                <TextBlock Text="右摇杆" FontWeight="SemiBold"/>
-                                <TextBlock Text="{Binding RightStickDeadzoneText}" HorizontalAlignment="Right"/>
-                            </DockPanel>
-                            <Slider Minimum="0" Maximum="20" TickFrequency="0.5" SmallChange="0.5" LargeChange="1" IsSnapToTickEnabled="True" Value="{Binding RightStickDeadzone, Mode=TwoWay}" Margin="0,5,0,2" AutomationProperties.Name="右摇杆死区"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="2">
-                            <TextBlock Text="反死区（穿过游戏内死区）" FontWeight="SemiBold"/>
-                            <TextBlock Text="有效的小幅输入会被放大到至少这个输出比例，并平滑接回满行程；0% 关闭。仅正中心保持归零。" Style="{DynamicResource MutedText}" Margin="0,3,0,0"/>
-                            <DockPanel Margin="0,9,0,0">
-                                <TextBlock Text="左摇杆" FontWeight="SemiBold"/>
-                                <TextBlock Text="{Binding LeftStickAntiDeadzoneText}" HorizontalAlignment="Right"/>
-                            </DockPanel>
-                            <Slider Minimum="0" Maximum="50" TickFrequency="0.5" SmallChange="0.5" LargeChange="1" IsSnapToTickEnabled="True" Value="{Binding LeftStickAntiDeadzone, Mode=TwoWay}" Margin="0,5,0,8" AutomationProperties.Name="左摇杆反死区"/>
-                            <DockPanel>
-                                <TextBlock Text="右摇杆" FontWeight="SemiBold"/>
-                                <TextBlock Text="{Binding RightStickAntiDeadzoneText}" HorizontalAlignment="Right"/>
-                            </DockPanel>
-                            <Slider Minimum="0" Maximum="50" TickFrequency="0.5" SmallChange="0.5" LargeChange="1" IsSnapToTickEnabled="True" Value="{Binding RightStickAntiDeadzone, Mode=TwoWay}" Margin="0,5,0,2" AutomationProperties.Name="右摇杆反死区"/>
-                        </StackPanel>
-                    </Grid>
-                    <Border Height="1" Background="{DynamicResource Line}" Margin="0,10,0,12"/>
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="250"/><ColumnDefinition Width="18"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="响应曲线（左右共用）" FontWeight="SemiBold"/>
-                            <ComboBox x:Name="StickCurvePresetPicker" ItemsSource="{Binding StickCurveOptions}" DisplayMemberPath="Label"
-                                      SelectedValuePath="Preset" SelectedValue="{Binding SelectedStickCurve, Mode=TwoWay}"
-                                      AutomationProperties.Name="摇杆曲线预设" Margin="0,7,0,0"/>
-                        </StackPanel>
-                        <TextBlock Grid.Column="2" Text="{Binding SelectedStickCurveDescription}" Style="{DynamicResource MutedText}"
-                                   VerticalAlignment="Center" TextWrapping="Wrap"/>
-                    </Grid>
-                    <local:StickCurvePlot x:Name="StickCurvePreview" Height="210" Margin="0,8,0,0"
-                                          PlotState="{Binding StickCurvePlotState}"
-                                          AutomationProperties.Name="摇杆响应曲线预览"
-                                          ToolTip="虚线为 1:1 参考线。选择「自定义曲线」后，可上下拖动圆点（也可使用下方滑块）。"/>
-                    <TextBlock Text="实线：当前曲线　·　虚线：1:1 参考。应用顺序：校准 → 中心死区 → 反死区 → 曲线；反死区不改变曲线形状。" Style="{DynamicResource MutedText}" Margin="0,6,0,0"/>
-                    <ItemsControl x:Name="StickCurveKnotControls" ItemsSource="{Binding StickCurveKnots}" Margin="0,4,0,0"
-                                  Visibility="{Binding IsCustomStickCurve, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Background="{DynamicResource CanvasBrush}" CornerRadius="8" Padding="8,5" Margin="3,3">
-                                    <StackPanel>
-                                        <DockPanel>
-                                            <TextBlock Text="{Binding InputLabel}" Foreground="{DynamicResource Muted}" FontSize="11"/>
-                                            <TextBlock Text="{Binding OutputLabel}" HorizontalAlignment="Right" FontWeight="SemiBold" FontSize="11"/>
-                                        </DockPanel>
-                                        <Slider Minimum="0" Maximum="100" TickFrequency="1" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True"
-                                                Value="{Binding OutputPercent, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                AutomationProperties.Name="{Binding AccessibleName}" Margin="0,2,0,0"/>
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <WrapPanel Margin="0,10,0,0">
-                        <Button Content="保存并应用" Command="{Binding SaveStickDeadzonesCommand}" Style="{DynamicResource Primary}" Padding="14,8"/>
-                        <Button Content="恢复默认" Command="{Binding ResetStickDeadzonesCommand}" Padding="14,8"/>
-                        <TextBlock Text="{Binding StickDeadzoneStatus}" Style="{DynamicResource MutedText}" VerticalAlignment="Center"/>
-                    </WrapPanel>
-                </StackPanel>
-            </Expander>
         </Border>
     </StackPanel>
 </UserControl>

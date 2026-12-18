@@ -1,4 +1,4 @@
-// Fork modification (2026-12-17, W4014): share the new anti-deadzone/curve
+// Fork modification (2026-12-17, DeepSeek ds1214): share the new anti-deadzone/curve
 // shaping with the uncalibrated Pro1 axis path as well as the calibrated parser.
 using System;
 using System.Buffers.Binary;

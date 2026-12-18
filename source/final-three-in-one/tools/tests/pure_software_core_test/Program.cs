@@ -1,4 +1,4 @@
-// Fork modification (2026-12-17, W4014): register the stick-tuning regression
+// Fork modification (2026-12-17, DeepSeek ds1214): register the stick-tuning regression
 // checks and exercise the new controls through the real WPF tree.
 using System;
 using System.Buffers.Binary;
@@ -180,6 +180,24 @@ internal static class Program
                 Console.WriteLine(snapshot.Message);
                 return snapshot.VersionMatches ? 0 : 1;
             }
+            if (args.Contains("--probe-shf-compat"))
+            {
+                string path = args[Array.IndexOf(args, "--probe-shf-compat") + 1];
+                var shf = NsLayoutModPackageLoader.LoadSilentHillF();
+                var result = GameGlyphCompatibility.Check(Path.Combine(path, "SHf", "Content", "Paks"),
+                    shf.GetFileBytes("SHf-NSLayout_P.utoc"), CancellationToken.None);
+                Console.WriteLine($"SHf resource-id compatibility={result.Compatible}; {result.Detail}");
+                return result.Compatible ? 0 : 1;
+            }
+            if (args.Contains("--inspect-nsmod-readonly"))
+            {
+                string path = args[Array.IndexOf(args, "--inspect-nsmod-readonly") + 1];
+                var service = new GameGlyphPatchService(NsLayoutModPackageLoader.LoadSilentHillF(),
+                    profile: GameModProfiles.SilentHillF);
+                var snapshot = service.InspectAsync(path).GetAwaiter().GetResult();
+                Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(snapshot));
+                return snapshot.Status == GameGlyphPatchStatus.Installed && snapshot.VersionMatches ? 0 : 1;
+            }
             if (args.Contains("--v28-only"))
             {
                 Console.WriteLine("PASS: " + checks + " v2.8 assertions; offline only.");
@@ -209,6 +227,13 @@ internal static class Program
             {
                 GameGlyphV03RegressionTests.Run(Check, output);
                 Console.WriteLine("PASS: " + checks + " embedded glyph-package assertions; disposable fixtures only.");
+                return 0;
+            }
+            if (args.Contains("--nsmod-only"))
+            {
+                NsLayoutModRegressionTests.Run(Check, output);
+                TestNsLayoutModUi();
+                Console.WriteLine("PASS: " + checks + " independent ns布局mod service and WPF checks; disposable fixtures only.");
                 return 0;
             }
             if (args.Contains("--native-rumble-only"))
@@ -242,6 +267,7 @@ internal static class Program
             }
             TestReleasePackaging();
             GameGlyphV03RegressionTests.Run(Check, output);
+            NsLayoutModRegressionTests.Run(Check, output);
             UsbipDiscoveryRegressionTests.Run(Check, output);
             EnvironmentDiagnosticsRegressionTests.RunAsync(Check).GetAwaiter().GetResult();
             BleDiagnosticValidityRegressionTests.Run(Check, output);
@@ -325,9 +351,9 @@ internal static class Program
     private static void TestReleasePackaging()
     {
         var assembly = typeof(MainWindow).Assembly;
-        Check(assembly.GetName().Version?.ToString() == "4.4.1.0", "v4.4.1-stick.1 fork release assembly version");
+        Check(assembly.GetName().Version?.ToString() == "4.5.2.0", "v4.5.2-mod.6 fork release assembly version");
         Check(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.StartsWith(
-            "4.4.1-stick.1",StringComparison.Ordinal)==true, "v4.4.1-stick.1 fork release metadata");
+            "4.5.2-mod.6",StringComparison.Ordinal)==true, "v4.5.2-mod.6 fork release metadata");
         Check(Ps5NativeHidDiagnostics.MatchesNativeReportSizes(64,48,64) &&
             !Ps5NativeHidDiagnostics.MatchesNativeReportSizes(64,64,64) &&
             !Ps5NativeHidDiagnostics.MatchesNativeReportSizes(78,48,64),
@@ -1193,8 +1219,8 @@ internal static class Program
         vm.ResetHdTuningCommand.Execute(null); hd.IsExpanded=false; Pump(window);
         Check(!vm.HasHdTuning && vm.RumblePercent==100,"reset returns to default without changing master");
         ModePresetsRegressionTests.Ui(Descendants<PresetStrip>(window).Single(s=>s.IsVisible),vm,Check,()=>Pump(window));
-        tabs.SelectedIndex=2; vm.EditingExtra=true; vm.RearEditingMode="PS5"; Pump(window); Save(window,"ui-ps5-rear.png");
-        tabs.SelectedIndex=2; vm.EditingExtra=false; vm.FaceEditingMode=ViiperVirtualMode.DualSenseLike; Pump(window); Save(window,"ui-mapping.png");
+        tabs.SelectedIndex=4; vm.EditingExtra=true; vm.RearEditingMode="PS5"; Pump(window); Save(window,"ui-ps5-rear.png");
+        tabs.SelectedIndex=4; vm.EditingExtra=false; vm.FaceEditingMode=ViiperVirtualMode.DualSenseLike; Pump(window); Save(window,"ui-mapping.png");
         foreach (var (source,gesture) in new[]{(GamepadButtons.L1,Ps5TouchGesture.SwipeUp),(GamepadButtons.R1,Ps5TouchGesture.CircleClockwise)})
         {
             var pick=Descendants<ComboBox>(window).Single(c=>c.IsVisible && c.DataContext is FaceBindingEditor r && r.Source==source);
@@ -1221,7 +1247,7 @@ internal static class Program
                     r.Choices.Any(c=>c.Button==key)==(mode==ViiperVirtualMode.Pro2))),"only mode-specific destinations are offered " + mode);
         }
         vm.FaceEditingMode=ViiperVirtualMode.DualSenseLike; Pump(window);
-        tabs.SelectedIndex=3; Pump(window); Save(window,"ui-settings.png");
+        tabs.SelectedIndex=5; Pump(window); Save(window,"ui-settings.png");
         tabs.SelectedIndex=0; Pump(window);
         var slot=vm.Pro2Slots[0];
         slot.VirtualDeviceRunning=true;
@@ -1257,6 +1283,154 @@ internal static class Program
         window.Close();PresentationTraceSources.DataBindingSource.Listeners.Remove(listener);
     }
 
+    private static void TestNsLayoutModUi()
+    {
+        Environment.SetEnvironmentVariable("V60_UI_SMOKE", "1");
+        using var bindingText = new StringWriter();
+        var listener = new TextWriterTraceListener(bindingText);
+        PresentationTraceSources.DataBindingSource.Listeners.Add(listener);
+        PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Warning;
+        var app = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var window = new MainWindow
+        {
+            ShowActivated = false, ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -10000, Top = -10000
+        };
+        window.Show();
+        var host = new Window
+        {
+            ShowActivated = false, ShowInTaskbar = false, Width = 880, Height = 690,
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -10000, Top = -10000
+        };
+        var previousContext = SynchronizationContext.Current;
+        host.Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("/PRO2ControllerAssistant;component/UltraTheme.xaml", UriKind.Relative)
+        });
+        try
+        {
+            Pump(window);
+            var tabs = (TabControl)window.FindName("MainTabs");
+            Check(tabs.Items.Count == 6 &&
+                  string.Join("|", tabs.Items.Cast<TabItem>().Select(tab => tab.Header?.ToString())) ==
+                  "手柄|震动|摇杆调校|ns布局mod|键位映射|设置",
+                "ns布局mod is a standalone top-level tab beside stick tuning, key mapping and settings");
+            tabs.SelectedIndex = 3;
+            Pump(window);
+            Pump(window);
+            var page = Descendants<NsLayoutModView>(window).Single();
+            Check(page.GameCards.Count == 2 &&
+                  page.GameCards[0].Profile.Key == "PBZ" && page.GameCards[1].Profile.Key == "SHf" &&
+                  ((TextBlock)page.GameCards[0].FindName("TitleText")).Text == "《影之刃零》" &&
+                  ((TextBlock)page.GameCards[1].FindName("TitleText")).Text == "《SILENT HILL f》" &&
+                  ((TextBlock)page.GameCards[0].FindName("ModTitleText")).Text == "Pro2 按键图标 v0.3.0" &&
+                  ((TextBlock)page.GameCards[1].FindName("ModTitleText")).Text == "SHf NS 布局 MOD · v1.3 轮盘对齐修正版",
+                "ns布局mod reuses the PBZ glyph patch as one supported game and adds the supplied Silent Hill f v1.3 package");
+            Check(page.GameCards[0].Service.Profile.Key == "PBZ" &&
+                  page.GameCards[1].Service.Profile.Key == "SHf" &&
+                  page.GameCards[1].Service.Profile.ModSubdirectory == "~mods" &&
+                  page.GameCards[1].Service.Profile.FileNames.All(name => name.StartsWith("SHf-NSLayout_P.", StringComparison.Ordinal)),
+                "each card is wired to its own profile and the SHf service targets only its three ~mods files");
+            Check(Descendants<TextBlock>(page).Any(text => text.Text.Contains("更多游戏支持敬请期待。", StringComparison.Ordinal)) &&
+                  Descendants<TextBlock>(page).Any(text => text.Text == "更多游戏支持 · 敬请期待"),
+                "ns布局mod page explicitly says more game support is coming soon");
+            var nsHeader = (Border)((StackPanel)page.Content).Children[0];
+            Check(nsHeader.Child is StackPanel nsHeaderStack && nsHeaderStack.Children.Count == 2 &&
+                  nsHeaderStack.Children.OfType<TextBlock>().Count() == 2 &&
+                  Descendants<TextBlock>(page).All(text => !text.Text.Contains("本页独立于「设置」", StringComparison.Ordinal)),
+                "ns布局mod header removes the disclaimer sentence and its entire tinted information box, leaving title and subtitle");
+            Check(!page.IsOperationBusy &&
+                  page.GameCards.All(card => card.FindName("ApplyButton") is Button { IsEnabled: false } &&
+                      card.FindName("RestoreButton") is Button { IsEnabled: false }),
+                "both game cards start without unsafe enabled install/uninstall actions");
+            window.Width = 1120; window.Height = 1480;
+            Pump(window);
+            Save(window, "ui-ns-layout-mod-tab.png");
+            var nsScroller = Descendants<ScrollViewer>(window).FirstOrDefault(scroll => scroll.IsVisible && scroll.ScrollableHeight > 0);
+            if (nsScroller != null)
+            {
+                nsScroller.ScrollToEnd();
+                Pump(window);
+                Pump(window);
+            }
+            Save(window, "ui-ns-layout-mod-more-games.png");
+            if (nsScroller != null)
+            {
+                nsScroller.ScrollToTop();
+                Pump(window);
+            }
+
+            tabs.SelectedIndex = 5;
+            Pump(window);
+            Check(window.FindName("GameGlyphsButton") == null &&
+                  !Descendants<TextBlock>(window).Any(text => text.IsVisible && text.Text == "游戏按键图标") &&
+                  !Descendants<Button>(window).Any(button => button.IsVisible &&
+                      button.Content?.ToString()?.Contains("游戏图标", StringComparison.Ordinal) == true),
+                "old 游戏按键图标 entry is removed from Settings and lives only in the new independent tab");
+
+            string fixtureRoot = Path.Combine(output, "nsmod-ui-disposable");
+            string game = Path.Combine(fixtureRoot, "SILENT HILL f fixture");
+            string paks = Path.Combine(game, "SHf", "Content", "Paks");
+            Directory.CreateDirectory(paks);
+            File.WriteAllText(Path.Combine(game, "SHf.exe"), "fixture game executable");
+            File.WriteAllText(Path.Combine(paks, "global.utoc"), "disposable original toc");
+            File.WriteAllText(Path.Combine(paks, "SHf-Windows.utoc"), "fixture original utoc");
+            var package = NsLayoutModPackageLoader.LoadSilentHillF();
+            package.Manifest.TestedGameExeSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                Encoding.UTF8.GetBytes("fixture game executable")));
+            package.Manifest.TestedGameUtocSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                Encoding.UTF8.GetBytes("fixture original utoc")));
+            var service = new GameGlyphPatchService(package, Path.Combine(fixtureRoot, "state"), _ => false, () => [],
+                profile: GameModProfiles.SilentHillF);
+            var card = new GameModCardView(GameModProfiles.SilentHillF, service);
+            host.Content = card;
+            host.Show();
+            Pump(host);
+            var pathBox = (TextBox)card.FindName("GamePathBox");
+            var apply = (Button)card.FindName("ApplyButton");
+            var restore = (Button)card.FindName("RestoreButton");
+            var heading = (TextBlock)card.FindName("StatusHeading");
+            var message = (TextBlock)card.FindName("StatusMessage");
+            pathBox.Text = game;
+            Pump(host);
+            Check(heading.Text == "等待检测", "editing a game path invalidates the old status");
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(host.Dispatcher));
+            AwaitUi(card.InspectAsync(), host);
+            Check(card.Snapshot?.Status == GameGlyphPatchStatus.NotInstalled &&
+                  heading.Text == "尚未安装 NS 布局 MOD" && apply.IsEnabled && !restore.IsEnabled &&
+                  message.Text.Contains("可以安装 SHf NS 布局 MOD") &&
+                  apply.Content?.ToString() == "安装 NS 布局 MOD" && restore.Content?.ToString() == "卸载 MOD",
+                "real WPF SHf card inspects a disposable game and enables only its install action: " +
+                card.Snapshot + " | " + heading.Text + " | " + message.Text + " | apply=" + apply.IsEnabled + " restore=" + restore.IsEnabled + " applyLabel=" + apply.Content + " restoreLabel=" + restore.Content);
+            AwaitUi(card.RunOperationAsync(false), host);
+            string target = Path.Combine(paks, "~mods");
+            Check(card.Snapshot?.Status == GameGlyphPatchStatus.Installed &&
+                  heading.Text == "已安装 NS 布局 MOD" && !apply.IsEnabled && restore.IsEnabled &&
+                  package.PatchFileNames.All(name => File.Exists(Path.Combine(target, name))) &&
+                  message.Text.Contains("已安装 SHf NS 布局 MOD · v1.3 轮盘对齐修正版"),
+                "real WPF SHf card installs the validated package and then offers only uninstall");
+            Save(host, "ui-ns-layout-shf-installed.png");
+            AwaitUi(card.RunOperationAsync(true), host);
+            Check(card.Snapshot?.Status == GameGlyphPatchStatus.NotInstalled &&
+                  !Directory.Exists(target) && apply.IsEnabled && !restore.IsEnabled &&
+                  heading.Text == "尚未安装 NS 布局 MOD" &&
+                  package.PatchFileNames.All(name => !File.Exists(Path.Combine(paks, name))),
+                "real WPF SHf card uninstalls only its payload and refreshes to not installed: " +
+                card.Snapshot + " | " + heading.Text + " | " + message.Text + " | apply=" + apply.IsEnabled +
+                " restore=" + restore.IsEnabled + " targetExists=" + Directory.Exists(target));
+            host.Close();
+        }
+        finally
+        {
+            if (host.IsVisible) host.Close();
+            window.Close();
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+            PresentationTraceSources.DataBindingSource.Listeners.Remove(listener);
+        }
+        Check(string.IsNullOrWhiteSpace(bindingText.ToString()),
+            "ns布局mod cards produce zero WPF binding warnings: " + bindingText);
+    }
+
     private static void TestStickTuningUi()
     {
         Environment.SetEnvironmentVariable("V60_UI_SMOKE", "1");
@@ -1277,98 +1451,7 @@ internal static class Program
             var vm = (MainViewModel)window.DataContext;
             Check(vm.CompactSystemText.Contains("v" + SystemBluetoothDiagnostics.CurrentAppVersion),
                 "fork UI reports its own assembly version");
-            var tabs = Descendants<TabControl>(window).First();
-            tabs.SelectedIndex = 2;
-            vm.EditingExtra = false;
-            window.Width = 1120;
-            window.Height = 1480;
-            Pump(window);
-            var faceView = Descendants<FaceMappingView>(window).Single();
-            var expander = (Expander)faceView.FindName("StickTuningExpander");
-            Check(expander.Header?.ToString() == "摇杆调校 · 死区 / 反死区 / 曲线",
-                "real face page exposes the unified stick tuning panel");
-            expander.IsExpanded = true;
-            Pump(window);
-            Pump(window);
-            var sliders = Descendants<Slider>(faceView).Where(s => s.IsVisible).ToArray();
-            Check(sliders.Length == 4, "linear mode shows four tuning sliders: inner deadzone and anti-deadzone for both sticks");
-            Slider Named(string automationName) => sliders.Single(s =>
-                System.Windows.Automation.AutomationProperties.GetName(s) == automationName);
-            Named("左摇杆死区").Value = 0;
-            Named("右摇杆死区").Value = 1.5;
-            Named("左摇杆反死区").Value = 20;
-            Named("右摇杆反死区").Value = 8.5;
-            Pump(window);
-            Check(vm.LeftStickDeadzone == 0 && vm.RightStickDeadzone == 1.5 &&
-                  vm.LeftStickAntiDeadzone == 20 && vm.RightStickAntiDeadzone == 8.5,
-                "real sliders bind to independent left/right inner and anti deadzones");
-            var picker = (ComboBox)faceView.FindName("StickCurvePresetPicker");
-            Check(picker.Items.Count == 4 &&
-                  picker.Items.Cast<StickCurveOption>().Count(o => o.Preset != StickCurvePreset.Custom) == 3,
-                "curve picker renders exactly three presets plus custom");
-            picker.SelectedValue = StickCurvePreset.Precision;
-            Pump(window);
-            Check(vm.SelectedStickCurve == StickCurvePreset.Precision &&
-                  ((StickCurvePlot)faceView.FindName("StickCurvePreview")).PlotState?.Preset == StickCurvePreset.Precision,
-                "choosing a preset updates both view-model state and rendered preview");
-            ((StickCurvePlot)faceView.FindName("StickCurvePreview")).BringIntoView();
-            Pump(window);
-            Pump(window);
-            Save(window, "ui-stick-tuning-precision.png");
-            picker.SelectedValue = StickCurvePreset.Custom;
-            Pump(window);
-            Pump(window);
-            var plot = (StickCurvePlot)faceView.FindName("StickCurvePreview");
-            var knotControls = (ItemsControl)faceView.FindName("StickCurveKnotControls");
-            var knotSliders = Descendants<Slider>(knotControls).Where(s => s.IsVisible).ToArray();
-            Check(vm.IsCustomStickCurve && knotControls.IsVisible && knotSliders.Length == 7 &&
-                  plot.PlotState?.Preset == StickCurvePreset.Custom && plot.ActualHeight >= 200,
-                "custom mode reveals seven editable stops and a laid-out curve plot");
-            var midStop = vm.StickCurveKnots.Single(item => item.KnotIndex == 4);
-            var midSlider = knotSliders.Single(s =>
-                System.Windows.Automation.AutomationProperties.GetName(s) == midStop.AccessibleName);
-            midSlider.Value = 42;
-            Pump(window);
-            Check(midStop.OutputPercent == 42 &&
-                  StickResponseCurve.ParseCustomPoints(vm.StickCurvePlotState.CustomPoints)[4] == 42,
-                "custom curve slider writes through to the draft and plot model");
-            vm.UpdateCustomCurveKnot(4, 100);
-            Pump(window);
-            Check(midStop.OutputPercent == 62.5 && midSlider.Value == 62.5,
-                "clamped custom stop flows back into its bound slider");
-            vm.UpdateCustomCurveKnot(4, 42);
-            Pump(window);
-            plot.BringIntoView();
-            Pump(window);
-            Pump(window);
-            Save(window, "ui-stick-tuning-custom.png");
-            knotControls.BringIntoView();
-            Pump(window);
-            Pump(window);
-            Save(window, "ui-stick-tuning-custom-stops.png");
-            vm.SaveStickDeadzonesCommand.Execute(null);
-            Pump(window);
-            var persisted = (V60UserSettings)typeof(MainViewModel)
-                .GetField("userSettings", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(vm)!;
-            Check(persisted.StickDeadzones == new StickDeadzoneSettings(0, 1.5)
-                {
-                    LeftAntiDeadzonePercent = 20,
-                    RightAntiDeadzonePercent = 8.5,
-                    CurvePreset = StickCurvePreset.Custom,
-                    CustomCurvePoints = "0,12.5,25,37.5,42,62.5,75,87.5,100"
-                } && vm.StickDeadzoneStatus.Contains("已保存并应用"),
-                "save commits one shared tuning profile from the real UI values: " +
-                vm.StickDeadzoneStatus + " | " + persisted.StickDeadzones);
-            vm.ResetStickDeadzonesCommand.Execute(null);
-            vm.SaveStickDeadzonesCommand.Execute(null);
-            Pump(window);
-            Check(vm.LeftStickDeadzone == 4 && vm.RightStickDeadzone == 4 &&
-                  vm.LeftStickAntiDeadzone == 0 && vm.RightStickAntiDeadzone == 0 &&
-                  vm.SelectedStickCurve == StickCurvePreset.Linear &&
-                  persisted.StickDeadzones == new StickDeadzoneSettings(4, 4),
-                "reset restores neutral anti-deadzone and linear curve without changing inner deadzone default");
-            expander.IsExpanded = false;
-            Pump(window);
+            ExerciseStickTuningUi(window, vm);
         }
         finally
         {
@@ -1377,6 +1460,298 @@ internal static class Program
         }
         Check(string.IsNullOrWhiteSpace(bindingText.ToString()),
             "stick tuning controls produce zero WPF binding warnings: " + bindingText);
+    }
+
+    private static void ExerciseStickTuningUi(Window window, MainViewModel vm)
+    {
+        double originalWidth = window.Width, originalHeight = window.Height;
+        var tabs = (TabControl)window.FindName("MainTabs");
+        int originalTab = tabs.SelectedIndex;
+        Check(tabs.Items.Count == 6 &&
+              string.Join("|", tabs.Items.Cast<TabItem>().Select(tab => tab.Header?.ToString())) ==
+              "手柄|震动|摇杆调校|ns布局mod|键位映射|设置",
+            "stick tuning is a standalone top-level tab next to Vibration and Key mapping");
+        tabs.SelectedIndex = 2;
+        vm.EditingExtra = false;
+        Pump(window);
+        Pump(window);
+        Check(tabs.SelectedIndex == 2 && ((TabItem)tabs.Items[2]).Header?.ToString() == "摇杆调校",
+            "the new tab is selectable and labelled 摇杆调校");
+        var view = Descendants<StickTuningView>(window).Single();
+        Check(!Descendants<FaceMappingView>(view).Any(),
+            "stick tuning is not nested inside the key-mapping view");
+        Check(Descendants<Button>(view).All(button => !ReferenceEquals(button.Command, vm.ApplyRearButtonsCommand)),
+            "the independent tuning tab contains no key-mapping save button");
+
+        window.Width = 1120;
+        window.Height = 1480;
+        Pump(window);
+        var saveTuning = (Button)view.FindName("SaveStickTuningButton");
+        Check(saveTuning.Content?.ToString() == "保存摇杆调校" &&
+              ReferenceEquals(saveTuning.Command, vm.SaveStickDeadzonesCommand) &&
+              Descendants<Button>(view).Count(button => ReferenceEquals(button.Command, vm.SaveStickDeadzonesCommand)) == 1,
+            "standalone tuning page has exactly one clearly named stick-tuning save action");
+        Check(saveTuning.IsVisible && saveTuning.IsEnabled,
+            "stick tuning save action is visible immediately on its own tab without scrolling or expanding");
+        var visibleSliders = Descendants<Slider>(view).Where(slider => slider.IsVisible).ToArray();
+        Check(visibleSliders.Length == 4 &&
+              visibleSliders.Any(slider => System.Windows.Automation.AutomationProperties.GetName(slider) == "左摇杆死区") &&
+              visibleSliders.Any(slider => System.Windows.Automation.AutomationProperties.GetName(slider) == "右摇杆死区") &&
+              visibleSliders.Any(slider => System.Windows.Automation.AutomationProperties.GetName(slider) == "左摇杆反死区") &&
+              visibleSliders.Any(slider => System.Windows.Automation.AutomationProperties.GetName(slider) == "右摇杆反死区"),
+            "initial linear mode shows only the four deadzone and anti-deadzone sliders");
+        Check(saveTuning.TranslatePoint(new Point(0, 0), window).Y <
+              visibleSliders.Single(slider => System.Windows.Automation.AutomationProperties.GetName(slider) == "左摇杆死区")
+                  .TranslatePoint(new Point(0, 0), window).Y,
+            "the tuning save action sits above all tuning inputs on its own page");
+
+        Slider Visible(string automationName) => Descendants<Slider>(view).Single(slider =>
+            slider.IsVisible && System.Windows.Automation.AutomationProperties.GetName(slider) == automationName);
+        var leftDeadzone = Visible("左摇杆死区");
+        var rightDeadzone = Visible("右摇杆死区");
+        var leftAnti = Visible("左摇杆反死区");
+        var rightAnti = Visible("右摇杆反死区");
+        var strengthSlider = (Slider)view.FindName("CurvePresetStrengthSlider");
+        var picker = (ComboBox)view.FindName("StickCurvePresetPicker");
+        var plot = (StickCurvePlot)view.FindName("StickCurvePreview");
+        Check(ReferenceEquals(plot.DataContext, vm),
+            "curve plot inherits the live view-model used by its pointer drag callbacks");
+        var leftToggle = (RadioButton)view.FindName("LeftCurveToggle");
+        var rightToggle = (RadioButton)view.FindName("RightCurveToggle");
+        var tuningTexts = Descendants<TextBlock>(view).Select(text => text.Text ?? "").ToArray();
+        Check(tuningTexts.Contains("独立设置中心死区、反死区与左右响应曲线") &&
+              tuningTexts.All(text => !text.Contains("键位映射请到", StringComparison.Ordinal) &&
+                  !text.Contains("本页只保存摇杆调校", StringComparison.Ordinal) &&
+                  !text.Contains("先选择要调节的摇杆", StringComparison.Ordinal)) &&
+              tuningTexts.Contains("响应曲线") && !tuningTexts.Contains("响应曲线（左右独立）"),
+            "stick tuning page removes the requested key-mapping disclaimer, save note, title qualifier and helper sentence");
+        var stickHeader = (Border)((StackPanel)view.Content).Children[0];
+        Check(stickHeader.Child is StackPanel stickHeaderStack && stickHeaderStack.Children.Count == 1 &&
+              stickHeaderStack.Children[0] is DockPanel &&
+              !Descendants<Border>(view).Any(border => Equals(border.Background, view.TryFindResource("Tint"))) &&
+              tuningTexts.All(text => text != "未保存" && text != "已保存并应用 · 左右独立 · 四种模式共用"),
+            "stick tuning header removes the complete empty green status box, including its former status binding");
+        var curveTitle = Descendants<TextBlock>(view).Single(text => text.Text == "响应曲线");
+        Point curveTitleAt = curveTitle.TranslatePoint(new Point(0, 0), view);
+        Point leftToggleAt = leftToggle.TranslatePoint(new Point(0, 0), view);
+        Point rightToggleAt = rightToggle.TranslatePoint(new Point(0, 0), view);
+        Point curvePickerAt = picker.TranslatePoint(new Point(0, 0), view);
+        Check(leftToggle.IsVisible && rightToggle.IsVisible &&
+              leftToggleAt.Y > curveTitleAt.Y && leftToggleAt.Y < curvePickerAt.Y &&
+              Math.Abs(leftToggleAt.Y - rightToggleAt.Y) < 1 && rightToggleAt.X > leftToggleAt.X &&
+              Math.Abs(leftToggleAt.X - curvePickerAt.X) < 1,
+            "left/right stick selector now sits directly below 响应曲线 at the left where the helper sentence was");
+        var linearControls = (StackPanel)view.FindName("LinearCurveControls");
+        var strengthControls = (StackPanel)view.FindName("CurveStrengthControls");
+        var customControls = (StackPanel)view.FindName("CurveCustomControls");
+        var addButton = (Button)view.FindName("AddCurveKeyPointButton");
+        var removeButton = (Button)view.FindName("RemoveCurveKeyPointButton");
+        var persisted = (V60UserSettings)typeof(MainViewModel)
+            .GetField("userSettings", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(vm)!;
+
+        leftDeadzone.Value = 0;
+        rightDeadzone.Value = 1.5;
+        leftAnti.Value = 20;
+        rightAnti.Value = 8.5;
+        Pump(window);
+        Check(vm.LeftStickDeadzone == 0 && vm.RightStickDeadzone == 1.5 &&
+              vm.LeftStickAntiDeadzone == 20 && vm.RightStickAntiDeadzone == 8.5,
+            "real sliders bind to independent left/right inner and anti deadzones");
+        Check(vm.IsLinearStickCurve && !vm.IsAdjustableStickCurve && !strengthSlider.IsVisible &&
+              linearControls.IsVisible && !strengthControls.IsVisible && !customControls.IsVisible &&
+              vm.CurvePresetStrength == 50 && vm.CurvePresetStrengthText == "1:1 固定" &&
+              !Descendants<Slider>(linearControls).Any(slider => slider.IsVisible),
+            "linear 1:1 has no strength or slope slider, only a fixed-ratio info card");
+        strengthSlider.Value = 75;
+        Pump(window);
+        Check(vm.CurvePresetStrength == 50 && vm.SelectedStickCurve == StickCurvePreset.Linear &&
+              Math.Abs(StickResponseCurve.Evaluate(vm.SelectedStickCurve, vm.CurvePresetStrength, null, .37) - .37) < 1e-12,
+            "hidden linear strength cannot alter the fixed 1:1 response");
+        Check(picker.Items.Count == 4 &&
+              picker.Items.Cast<StickCurveOption>().Count(option => option.Preset != StickCurvePreset.Custom) == 3,
+            "curve picker renders exactly three presets plus custom");
+        picker.SelectedValue = StickCurvePreset.Precision;
+        Pump(window);
+        Pump(window);
+        Check(vm.SelectedStickCurve == StickCurvePreset.Precision && vm.IsAdjustableStickCurve &&
+              strengthControls.IsVisible && !linearControls.IsVisible &&
+              strengthSlider.IsVisible && strengthSlider.Value == 50 &&
+              vm.CurveStrengthLabel == "缓入程度" && vm.CurvePresetStrengthText == "指数 p = 2.00" &&
+              plot.PlotState?.Curve.Preset == StickCurvePreset.Precision,
+            "only precision/responsive presets expose the right-side strength slider");
+        strengthSlider.Value = 75;
+        Pump(window);
+        Check(vm.CurvePresetStrength == 75 && vm.CurvePresetStrengthText == "指数 p = 2.83",
+            "dragging the precision strength slider changes ease-in degree live");
+
+        rightToggle.IsChecked = true;
+        Pump(window);
+        Check(vm.IsEditingRightCurve && vm.SelectedStickCurve == StickCurvePreset.Linear &&
+              !strengthSlider.IsVisible && linearControls.IsVisible && leftToggle.IsChecked == false,
+            "right stick begins on its own fixed 1:1 page, independent from the tuned left stick");
+        picker.SelectedValue = StickCurvePreset.Responsive;
+        Pump(window);
+        Pump(window);
+        Check(strengthSlider.IsVisible && strengthSlider.Value == 50 &&
+              vm.SelectedStickCurve == StickCurvePreset.Responsive && vm.CurvePresetStrength == 50 &&
+              vm.CurveStrengthLabel == "快出程度" && vm.CurvePresetStrengthText == "指数 p = 0.50",
+            "right stick has an independent responsive preset and default strength");
+        strengthSlider.Value = 80;
+        Pump(window);
+        Check(vm.SelectedStickCurve == StickCurvePreset.Responsive && vm.CurvePresetStrength == 80 &&
+              vm.CurvePresetStrengthText == "指数 p = 0.33",
+            "right responsive strength is adjustable without touching left precision strength");
+        leftToggle.IsChecked = true;
+        Pump(window);
+        Check(vm.IsEditingLeftCurve && vm.SelectedStickCurve == StickCurvePreset.Precision &&
+              vm.CurvePresetStrength == 75 && strengthSlider.Value == 75 && strengthSlider.IsVisible,
+            "switching back to left restores its own untouched Precision 75 settings");
+
+        rightToggle.IsChecked = true;
+        Pump(window);
+        picker.SelectedValue = StickCurvePreset.Custom;
+        Pump(window);
+        Pump(window);
+        Check(vm.IsEditingRightCurve && vm.IsCustomStickCurve && !strengthControls.IsVisible && customControls.IsVisible &&
+              !linearControls.IsVisible && !strengthSlider.IsVisible &&
+              plot.PlotState?.Curve.Preset == StickCurvePreset.Custom,
+            "right custom mode replaces preset controls with custom key-point controls");
+        Check(plot.ActualWidth == 360 && plot.ActualHeight == 360 && plot.ActualWidth == plot.ActualHeight &&
+              plot.Width == 360 && plot.Height == 360,
+            "curve plot is laid out as a 360 by 360 square");
+        Check(Descendants<Slider>(view).Count(slider => slider.IsVisible) == 4,
+            "custom mode leaves only deadzone and anti-deadzone sliders; custom points are edited on the plot");
+        Check(vm.CurveKeyPointCountText.Contains("3 / 9") && addButton.IsEnabled && !removeButton.IsEnabled,
+            "custom curve starts at three points, with add enabled and remove disabled at minimum");
+        addButton.Command.Execute(addButton.CommandParameter);
+        Pump(window);
+        StickCurvePoint[] four = StickResponseCurve.ParseCustomPoints(vm.StickCurvePlotState.Curve.CustomPoints);
+        Check(four.Length == 4 && four[1] == new StickCurvePoint(.25, .25) &&
+              vm.SelectedCurveKeyPointIndex == 1 && removeButton.IsEnabled,
+            "real add control inserts a point on the curve, selects it and enables removal");
+        removeButton.Command.Execute(removeButton.CommandParameter);
+        Pump(window);
+        Check(StickResponseCurve.ParseCustomPoints(vm.StickCurvePlotState.Curve.CustomPoints).Length == 3 &&
+              !removeButton.IsEnabled,
+            "real remove control deletes the selected interior point and stops at three");
+        for (int index = 0; index < 6; index++)
+        {
+            Check(addButton.IsEnabled, "add remains available below nine total points");
+            addButton.Command.Execute(addButton.CommandParameter);
+            Pump(window);
+        }
+        Check(StickResponseCurve.ParseCustomPoints(vm.StickCurvePlotState.Curve.CustomPoints).Length == 9 &&
+              !addButton.IsEnabled && !vm.AddCurveKeyPointCommand.CanExecute(null) && removeButton.IsEnabled,
+            "real add control reaches nine total points including endpoints and then disables");
+        vm.SelectCurveKeyPoint(4);
+        Pump(window);
+        Check(vm.SelectedCurveKeyPointIndex == 4 && removeButton.IsEnabled &&
+              vm.SelectedCurveKeyPointText.Contains("内部点 4"),
+            "selecting an interior point updates the readout and enables remove");
+        StickCurvePoint[] beforeDrag = StickResponseCurve.ParseCustomPoints(vm.StickCurvePlotState.Curve.CustomPoints);
+        vm.MoveCustomCurveKeyPoint(4, .99, .99);
+        Pump(window);
+        StickCurvePoint[] clamped = StickResponseCurve.ParseCustomPoints(vm.StickCurvePlotState.Curve.CustomPoints);
+        Check(clamped.Length == 9 && clamped[4].Input > beforeDrag[4].Input &&
+              clamped[4].Input < clamped[5].Input &&
+              clamped[4].Output > clamped[3].Output && clamped[4].Output <= clamped[5].Output,
+            "dragging moves a point in both coordinates but clamps it between neighbors");
+
+        // Reset and build a readable final profile through the real controls.
+        vm.ResetStickDeadzonesCommand.Execute(null);
+        Pump(window);
+        Pump(window);
+        Check(vm.IsEditingLeftCurve && vm.SelectedStickCurve == StickCurvePreset.Linear &&
+              vm.CurvePresetStrength == 50 && vm.StickDeadzoneStatus == "未保存" &&
+              !strengthSlider.IsVisible && linearControls.IsVisible,
+            "reset returns to the slider-free fixed linear page and keeps tuning marked unsaved");
+        Visible("左摇杆死区").Value = 0;
+        Visible("右摇杆死区").Value = 1.5;
+        Visible("左摇杆反死区").Value = 20;
+        Visible("右摇杆反死区").Value = 8.5;
+        picker.SelectedValue = StickCurvePreset.Precision;
+        Pump(window);
+        Pump(window);
+        strengthSlider.Value = 75;
+        Pump(window);
+        Check(vm.SelectedStickCurve == StickCurvePreset.Precision && vm.CurvePresetStrength == 75,
+            "left preset and strength can be set through the real controls after reset");
+
+        rightToggle.IsChecked = true;
+        Pump(window);
+        picker.SelectedValue = StickCurvePreset.Custom;
+        Pump(window);
+        Pump(window);
+        addButton.Command.Execute(addButton.CommandParameter);
+        Pump(window);
+        addButton.Command.Execute(addButton.CommandParameter);
+        Pump(window);
+        vm.MoveCustomCurveKeyPoint(1, .2, .08);
+        Pump(window);
+        vm.MoveCustomCurveKeyPoint(2, .45, .30);
+        Pump(window);
+        vm.MoveCustomCurveKeyPoint(3, .72, .78);
+        Pump(window);
+        vm.SelectCurveKeyPoint(2);
+        Pump(window);
+        const string shapedPoints = "0,0;0.2,0.08;0.45,0.3;0.72,0.78;1,1";
+        StickCurvePoint[] shaped = StickResponseCurve.ParseCustomPoints(vm.StickCurvePlotState.Curve.CustomPoints);
+        Check(shaped.Length == 5 && StickResponseCurve.FormatCustomPoints(shaped) == shapedPoints &&
+              vm.SelectedCurveKeyPointIndex == 2 && addButton.IsEnabled && removeButton.IsEnabled &&
+              vm.CurveKeyPointCountText.Contains("5 / 9"),
+            "real add controls and drag model shape an uneven five-point right-stick curve");
+
+        saveTuning.BringIntoView();
+        Pump(window);
+        Pump(window);
+        Save(window, "ui-stick-tuning-v3-actions.png");
+        plot.BringIntoView();
+        Pump(window);
+        Pump(window);
+        Save(window, "ui-stick-tuning-v3-right-custom.png");
+        saveTuning.Command.Execute(saveTuning.CommandParameter);
+        Pump(window);
+        StickDeadzoneSettings expected = new StickDeadzoneSettings(0, 1.5)
+        {
+            LeftAntiDeadzonePercent = 20,
+            RightAntiDeadzonePercent = 8.5,
+            LeftStickCurve = new StickCurveSettings(StickCurvePreset.Precision, 75),
+            RightStickCurve = new StickCurveSettings(StickCurvePreset.Custom, 50, shapedPoints)
+        }.Normalize();
+        Check(persisted.StickDeadzones == expected && vm.StickDeadzoneStatus.Contains("已保存并应用") &&
+              persisted.StickDeadzones.LeftStickCurve.Preset == StickCurvePreset.Precision &&
+              persisted.StickDeadzones.RightStickCurve.Preset == StickCurvePreset.Custom,
+            "real tuning save commits separate left preset and right custom curve: " +
+            vm.StickDeadzoneStatus + " | " + persisted.StickDeadzones);
+
+        leftToggle.IsChecked = true;
+        Pump(window);
+        Pump(window);
+        plot.BringIntoView();
+        Pump(window);
+        Pump(window);
+        Save(window, "ui-stick-tuning-v3-left-preset.png");
+        Check(vm.IsEditingLeftCurve && vm.SelectedStickCurve == StickCurvePreset.Precision &&
+              vm.CurvePresetStrength == 75 && strengthSlider.IsVisible && !customControls.IsVisible,
+            "saved left preset remains independent while right custom curve is active in persistence");
+        vm.ResetStickDeadzonesCommand.Execute(null);
+        Pump(window);
+        saveTuning.Command.Execute(saveTuning.CommandParameter);
+        Pump(window);
+        Check(vm.LeftStickDeadzone == 4 && vm.RightStickDeadzone == 4 &&
+              vm.LeftStickAntiDeadzone == 0 && vm.RightStickAntiDeadzone == 0 &&
+              vm.IsEditingLeftCurve && vm.SelectedStickCurve == StickCurvePreset.Linear &&
+              vm.CurvePresetStrength == 50 && !strengthSlider.IsVisible &&
+              persisted.StickDeadzones == new StickDeadzoneSettings(4, 4),
+            "reset and save restore fixed linear pages and neutral anti-deadzone without changing inner deadzone default");
+        linearControls.BringIntoView();
+        Pump(window);
+        Pump(window);
+        Save(window, "ui-stick-tuning-v3-linear.png");
+        tabs.SelectedIndex = originalTab;
+        window.Width = originalWidth;
+        window.Height = originalHeight;
+        Pump(window);
     }
 
     private static void TestUi()
@@ -1417,7 +1792,7 @@ internal static class Program
             (vm.CompactSystemText.Contains("Windows 10") || vm.CompactSystemText.Contains("Windows 11")), "UI system family/version follows runtime metadata");
         Check(vm.CompactCanConnect && vm.CompactConnectText == "连接 Pro2", "offline connection button remains usable");
         var settingsTabs = Descendants<TabControl>(window).First();
-        settingsTabs.SelectedIndex = 3; Pump(window);
+        settingsTabs.SelectedIndex = 5; Pump(window);
         BluetoothRestartRegressionTests.RunUi(window, vm, Check, () => Pump(window), (dialog, name) => Save(dialog, name));
         var selectUsbip = (Button)window.FindName("SelectUsbipPathButton");
         var resetUsbip = (Button)window.FindName("ResetUsbipPathButton");
@@ -1588,8 +1963,10 @@ internal static class Program
             "removed Edge checkbox is absent from UI");
         vm.SelectCompactModeCommand.Execute("Pro2");
         var tabs = (TabControl)window.FindName("MainTabs");
-        Check(tabs.Items.Count == 4 && ((TabItem)tabs.Items[2]).Header.ToString() == "键位映射",
-            "four tabs, one mapping editor including rear buttons");
+        Check(tabs.Items.Count == 6 && ((TabItem)tabs.Items[2]).Header.ToString() == "摇杆调校" &&
+              ((TabItem)tabs.Items[3]).Header.ToString() == "ns布局mod" &&
+              ((TabItem)tabs.Items[4]).Header.ToString() == "键位映射",
+            "six tabs with independent stick tuning and ns布局mod beside vibration and one mapping editor including rear buttons");
         Check(vm.RearEditors.Count == 3 && vm.RearEditors[0].Title.Contains("GL") && vm.RearEditors[2].Title == "C 键", "rear keys and C editable");
         vm.RearEditingMode = "PS5";
         Check(vm.RearEditors[0].Buttons.Any(b => b.Label == "×") &&
@@ -1626,9 +2003,9 @@ internal static class Program
                 "C UI writes real independent mode configuration " + cMode);
         }
         vm.RearEditingMode = "Pro1"; vm.SelectedRearIndex = 2;
-        tabs.SelectedIndex = 2; vm.EditingExtra = true; Pump(window); Save(window, "ui-c-key-pro1.png");
+        tabs.SelectedIndex = 4; vm.EditingExtra = true; Pump(window); Save(window, "ui-c-key-pro1.png");
         vm.SelectedRearIndex = 0;
-        tabs.SelectedIndex = 2;
+        tabs.SelectedIndex = 4;
         Pump(window);
         var rearList = (ItemsControl)window.FindName("RearKeyList");
         Check(vm.SelectedRearIndex == 0 && vm.RearEditors[0].IsSelected && !vm.RearEditors[1].IsSelected,
@@ -1692,10 +2069,10 @@ internal static class Program
         vm.SelectCompactModeCommand.Execute("Pro1");
         tabs.SelectedIndex = 0; Pump(window); Save(window, "ui-pro1-controller.png");
         vm.RearEditingMode = "Pro1";
-        tabs.SelectedIndex = 2; Pump(window); Save(window, "ui-pro1-rear.png");
+        tabs.SelectedIndex = 4; Pump(window); Save(window, "ui-pro1-rear.png");
         vm.SelectCompactModeCommand.Execute("Pro2");
         vm.RearEditingMode = "Xbox";
-        tabs.SelectedIndex = 2; vm.EditingExtra=false; Pump(window);
+        tabs.SelectedIndex = 4; vm.EditingExtra=false; Pump(window);
         var faceView = Descendants<FaceMappingView>(window).Single();
         Check(((Image)faceView.FindName("MappingControllerImage")).Source is BitmapSource faceBitmap && faceBitmap.PixelWidth > 1000,
             "offline mapping page decodes the supplied controller image");
@@ -1704,64 +2081,18 @@ internal static class Program
         Check(Descendants<ComboBox>(faceView).Count(c => c.IsVisible) == 19 && vm.FaceRows[1].Target == GamepadButtons.South,
             "offline PS5 mapping exposes 18 editable outputs plus ABXY shortcut");
         Save(window, "ui-face-mapping-ps5.png");
-        var zoneExpander = Descendants<Expander>(faceView).Single(e => e.Header?.ToString() == "摇杆调校 · 死区 / 反死区 / 曲线");
-        zoneExpander.IsExpanded = true; Pump(window);
-        var zoneSliders = Descendants<Slider>(faceView).Where(s => s.IsVisible).ToArray();
-        Check(zoneSliders.Length == 4, "two deadzone and two anti-deadzone controls are visible offline");
-        zoneSliders.Single(s => System.Windows.Automation.AutomationProperties.GetName(s) == "左摇杆死区").Value = 0;
-        zoneSliders.Single(s => System.Windows.Automation.AutomationProperties.GetName(s) == "右摇杆死区").Value = 1.5;
-        Pump(window); vm.SaveStickDeadzonesCommand.Execute(null);
-        Check(vm.LeftStickDeadzone == 0 && vm.RightStickDeadzone == 1.5 && persisted.StickDeadzones == new StickDeadzoneSettings(0,1.5),
-            "real sliders bind and save independent deadzones without physical connection");
-        Save(window,"ui-stick-deadzone.png");
-        zoneSliders.Single(s => System.Windows.Automation.AutomationProperties.GetName(s) == "左摇杆反死区").Value = 20;
-        zoneSliders.Single(s => System.Windows.Automation.AutomationProperties.GetName(s) == "右摇杆反死区").Value = 8.5;
-        var stickCurvePicker = (ComboBox)faceView.FindName("StickCurvePresetPicker");
-        Check(stickCurvePicker.Items.Count == 4, "curve selector exposes three presets plus custom");
-        stickCurvePicker.SelectedValue = StickCurvePreset.Responsive; Pump(window);
-        Check(vm.SelectedStickCurve == StickCurvePreset.Responsive && !vm.IsCustomStickCurve,
-            "real curve selector changes the pending response preset");
-        Save(window,"ui-stick-anti-responsive.png");
-        stickCurvePicker.SelectedValue = StickCurvePreset.Custom; Pump(window); Pump(window);
-        var curvePlot = (StickCurvePlot)faceView.FindName("StickCurvePreview");
-        var curveKnots = (ItemsControl)faceView.FindName("StickCurveKnotControls");
-        var knotSliders = Descendants<Slider>(curveKnots).Where(s => s.IsVisible).ToArray();
-        Check(vm.IsCustomStickCurve && curveKnots.IsVisible && knotSliders.Length == 7 &&
-              curvePlot.PlotState?.Preset == StickCurvePreset.Custom && curvePlot.ActualHeight >= 200,
-            "custom preset reveals seven editable stops and a real rendered curve preview");
-        var centerStop = vm.StickCurveKnots.Single(item => item.KnotIndex == 4);
-        knotSliders.Single(s => System.Windows.Automation.AutomationProperties.GetName(s) == centerStop.AccessibleName).Value = 42;
-        Pump(window);
-        Check(centerStop.OutputPercent == 42 && StickResponseCurve.ParseCustomPoints(vm.StickCurvePlotState.CustomPoints)[4] == 42,
-            "custom curve slider updates the draft and preview together");
-        vm.UpdateCustomCurveKnot(4, 100); Pump(window);
-        Check(centerStop.OutputPercent == 62.5 && vm.StickCurvePlotState.CustomPoints.Contains(",62.5,"),
-            "custom curve editing clamps each stop between its neighbors");
-        vm.UpdateCustomCurveKnot(4, 42); Pump(window);
-        Save(window,"ui-stick-tuning-custom.png");
-        vm.SaveStickDeadzonesCommand.Execute(null); Pump(window);
-        Check(vm.LeftStickAntiDeadzone == 20 && vm.RightStickAntiDeadzone == 8.5 &&
-              persisted.StickDeadzones == new StickDeadzoneSettings(0,1.5)
-              {
-                  LeftAntiDeadzonePercent = 20,
-                  RightAntiDeadzonePercent = 8.5,
-                  CurvePreset = StickCurvePreset.Custom,
-                  CustomCurvePoints = "0,12.5,25,37.5,42,62.5,75,87.5,100"
-              }, "real tuning controls save anti-deadzones and custom curve as one shared profile");
-        vm.ResetStickDeadzonesCommand.Execute(null); vm.SaveStickDeadzonesCommand.Execute(null);
-        Check(vm.LeftStickDeadzone == 4 && vm.RightStickDeadzone == 4 &&
-              vm.LeftStickAntiDeadzone == 0 && vm.RightStickAntiDeadzone == 0 &&
-              vm.SelectedStickCurve == StickCurvePreset.Linear &&
-              persisted.StickDeadzones == new StickDeadzoneSettings(4,4),
-            "reset restores neutral deadzone, anti-deadzone and linear curve");
-        zoneExpander.IsExpanded = false; Pump(window);
+        ExerciseStickTuningUi(window, vm);
         for (int tab = 0; tab < tabs.Items.Count; tab++)
         {
             tabs.SelectedIndex = tab; vm.ShowDiagnostics = false; Pump(window);
             Save(window, "ui-default-tab-" + tab + ".png");
             var scrolls = Descendants<ScrollViewer>(tabs).Where(s => s.IsVisible).ToArray();
             Check(scrolls.All(s => s.ComputedHorizontalScrollBarVisibility != Visibility.Visible), "no default horizontal scroll " + tab);
-            Check(scrolls.All(s => s.ComputedVerticalScrollBarVisibility != Visibility.Visible), "no default vertical scroll " + tab);
+            if (tab is 2 or 3)
+                Check(scrolls.Any(s => s.ComputedVerticalScrollBarVisibility == Visibility.Visible),
+                    "standalone stick tuning / ns布局mod page scrolls vertically at default window size");
+            else
+                Check(scrolls.All(s => s.ComputedVerticalScrollBarVisibility != Visibility.Visible), "no default vertical scroll " + tab);
         }
         var physicalWindow = new PhysicalInputsWindow(vm) { Owner = window };
         physicalWindow.Show(); Pump(physicalWindow); Save(physicalWindow, "ui-physical-inputs-nfc.png");
@@ -1866,7 +2197,7 @@ internal static class Program
         Check(vm.RearEditingMode == "PS5" && vm.HasRearDraft, "PS5 draft survives automatic mode changes after multi-controller editing");
         var touchEditor = vm.SelectedRearEditor; touchEditor.Enabled = true;
         touchEditor.Action = "单次按键"; touchEditor.TouchAction = Ps5TouchGesture.CircleClockwise;
-        tabs.SelectedIndex = 2; vm.EditingExtra=true; Pump(window); Save(window, "ui-ps5-touch-c-key.png");
+        tabs.SelectedIndex = 4; vm.EditingExtra=true; Pump(window); Save(window, "ui-ps5-touch-c-key.png");
         var touchPickers = Descendants<ComboBox>(window).Where(c => c.IsVisible && c.ItemsSource == Ps5TouchGestures.Choices).ToArray();
         Check(touchPickers.Length == 1 && touchPickers[0].SelectedValue is Ps5TouchGesture.CircleClockwise,
             "PS5 C-key touch gesture picker is visible and correctly bound");
@@ -1893,13 +2224,13 @@ internal static class Program
             for (int tab = 0; tab < tabs.Items.Count; tab++)
             {
                 tabs.SelectedIndex = tab;
-                vm.ShowDiagnostics = tab == 3;
+                vm.ShowDiagnostics = tab == 5;
                 Pump(window);
                 Save(window, "ui-" + size + "-tab-" + tab + ".png");
                 Check(window.ActualWidth > 0 && window.ActualHeight > 0, "WPF layout " + size + "/" + tab);
             }
         }
-        tabs.SelectedIndex = 2; vm.EditingExtra = true; vm.RearEditingMode = "PS5"; window.Width = 720; window.Height = 560;
+        tabs.SelectedIndex = 4; vm.EditingExtra = true; vm.RearEditingMode = "PS5"; window.Width = 720; window.Height = 560;
         Pump(window); Save(window, "ui-rear-sequence.png");
         var selectorScroll = (ScrollViewer)window.FindName("RearSelectorsScroll");
         Check(selectorScroll.ComputedVerticalScrollBarVisibility == Visibility.Visible,

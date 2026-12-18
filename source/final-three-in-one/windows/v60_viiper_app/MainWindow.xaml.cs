@@ -1,3 +1,5 @@
+// Fork modification (2026-12-17, DeepSeek ds1214): guard standalone ns布局mod operations
+// on exit just like the original modal game-glyph helper.
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -590,7 +592,7 @@ public partial class MainWindow : Window
 
     internal void ExitAssistant()
     {
-        if (gameGlyphWindow?.IsOperationBusy == true) return;
+        if (gameGlyphWindow?.IsOperationBusy == true || NsLayoutModPage?.IsOperationBusy == true) return;
         exitRequested = true;
         Close();
     }
@@ -605,7 +607,7 @@ public partial class MainWindow : Window
 
     private async void MainWindow_Closing(object? sender, CancelEventArgs e)
     {
-        if (gameGlyphWindow?.IsOperationBusy == true)
+        if (gameGlyphWindow?.IsOperationBusy == true || NsLayoutModPage?.IsOperationBusy == true)
         {
             e.Cancel = true;
             return; // Let a short patch transaction finish before exiting the process.
@@ -671,4 +673,3 @@ public partial class MainWindow : Window
         ref int value,
         int valueSize);
 }
-

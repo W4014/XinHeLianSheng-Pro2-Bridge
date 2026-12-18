@@ -1,4 +1,4 @@
-// Fork modification (2026-12-17, W4014): after the existing calibrated inner
+// Fork modification (2026-12-17, DeepSeek ds1214): after the existing calibrated inner
 // deadzone, apply the optional anti-deadzone and response curve per axis.
 using System;
 using System.Buffers.Binary;

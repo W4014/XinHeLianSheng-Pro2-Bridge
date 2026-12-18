@@ -1,3 +1,5 @@
+// Fork modification (2026-12-17, DeepSeek ds1214): optional profile argument lets the
+// original elevation helper launch the same safe operation for Silent Hill f.
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -22,16 +24,24 @@ public static class GameGlyphPatchCommand
             "PRO2ControllerAssistant", "GameGlyphResults", operation + ".json");
     }
 
-    public static async Task<GameGlyphHelperResult> LaunchElevatedAsync(string path, bool restore)
+    public static Task<GameGlyphHelperResult> LaunchElevatedAsync(string path, bool restore) =>
+        LaunchElevatedAsync(path, restore, GameModProfiles.PhantomBladeZero);
+
+    public static async Task<GameGlyphHelperResult> LaunchElevatedAsync(string path, bool restore, GameModProfile profile)
     {
         string operation = Guid.NewGuid().ToString("N"), action = restore ? "restore" : "apply";
-        string root = GameGlyphPatchService.NormalizeGameRoot(path) ?? throw new IOException("游戏目录无效，请重新检测。");
+        string root = GameGlyphPatchService.NormalizeGameRoot(path, profile) ?? throw new IOException("游戏目录无效，请重新检测。");
         try
         {
             var start = new ProcessStartInfo(Environment.ProcessPath ?? throw new IOException("无法定位当前程序。"))
             { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
             foreach (string argument in new[] { Command, action, "--game-root", root, "--operation-id", operation })
                 start.ArgumentList.Add(argument);
+            if (profile.Key != GameModProfiles.PhantomBladeZero.Key)
+            {
+                start.ArgumentList.Add("--profile");
+                start.ArgumentList.Add(profile.Key);
+            }
             using var process = Process.Start(start) ?? throw new IOException("管理员辅助进程未启动。");
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             await process.WaitForExitAsync(timeout.Token);
@@ -52,11 +62,19 @@ public static class GameGlyphPatchCommand
 
     public static async Task<int> ExecuteAsync(string[] args)
     {
-        if (args.Length != 6 || args[0] != Command || args[1] is not ("apply" or "restore") ||
+        if (args.Length is not (6 or 8) || args[0] != Command || args[1] is not ("apply" or "restore") ||
             args[2] != "--game-root" || args[4] != "--operation-id") return 7;
         string operation = args[5], action = args[1], root;
+        GameModProfile profile = GameModProfiles.PhantomBladeZero;
+        if (args.Length == 8)
+        {
+            if (args[6] != "--profile") return 7;
+            var selectedProfile = GameModProfiles.All.FirstOrDefault(candidate => candidate.Key == args[7]);
+            if (selectedProfile == null) return 7;
+            profile = selectedProfile;
+        }
         string file;
-        try { file = ResultPath(operation); root = GameGlyphPatchService.NormalizeGameRoot(args[3]) ?? throw new IOException("游戏目录无效。"); }
+        try { file = ResultPath(operation); root = GameGlyphPatchService.NormalizeGameRoot(args[3], profile) ?? throw new IOException("游戏目录无效。"); }
         catch { return 7; }
         try
         {
@@ -69,7 +87,9 @@ public static class GameGlyphPatchCommand
             GameGlyphHelperResult result;
             try
             {
-                var service = new GameGlyphPatchService();
+                var service = profile.Key == GameModProfiles.SilentHillF.Key
+                    ? new GameGlyphPatchService(NsLayoutModPackageLoader.LoadSilentHillF(), profile: profile)
+                    : new GameGlyphPatchService(profile: profile);
                 var operationResult = action == "restore" ? await service.RestoreAsync(root) : await service.ApplyAsync(root);
                 result = new(operation, action, root, operationResult.Success, operationResult.Message);
             }

@@ -1,0 +1,23 @@
+{
+  "Version": "v1.3-wheel-align",
+  "TestedGameExeSha256": "f9b9ba65be6599d636ddaeeb7f4e27af1cd3f7531925336b9a3858584bd6d177",
+  "TestedGameUtocSha256": "2bae2c13f696df7a804da397a93f29dc8a7628f6d697f7bb3868c2def1136ccb",
+  "Files": [
+    {
+      "Name": "SHf-NSLayout_P.pak",
+      "Length": 347,
+      "Sha256": "75e7144577253917f6da7312ef5e585b12fb728226a22b0938323751a6b555cd"
+    },
+    {
+      "Name": "SHf-NSLayout_P.ucas",
+      "Length": 685188,
+      "Sha256": "193d164535d9d14f554e2ba58d04255bbddebc698cbac57a6f199a02945c5c26"
+    },
+    {
+      "Name": "SHf-NSLayout_P.utoc",
+      "Length": 974,
+      "Sha256": "1526f2644ada504be71ac8bda658eb39c274f750e040ee71d73eada00c440820"
+    }
+  ],
+  "PreviousFileSets": []
+}
